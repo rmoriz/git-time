@@ -812,7 +812,7 @@ dependencies = [
  "sha1",
  "sha2",
  "sigstore-tsa",
- "sigstore-types",
+ "sigstore-types 0.17.0",
  "tempfile",
  "thiserror",
  "tokio",
@@ -2101,7 +2101,7 @@ dependencies = [
  "futures-io",
  "jiff 0.2.46",
  "rustls-pki-types",
- "sigstore-types",
+ "sigstore-types 0.16.0",
  "spki 0.7.3",
  "thiserror",
  "x509-cert 0.2.5",
@@ -2123,7 +2123,7 @@ dependencies = [
  "rustls-pki-types",
  "rustls-webpki",
  "sigstore-crypto",
- "sigstore-types",
+ "sigstore-types 0.16.0",
  "thiserror",
  "tracing",
  "x509-cert 0.2.5",
@@ -2134,6 +2134,21 @@ name = "sigstore-types"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4f0e9a87bcaf654b5d3b8540eaf78040cae72eb59157bb1765f56684fb0e3e9"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "jiff 0.2.46",
+ "pem",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "sigstore-types"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4b7f9226a4d3c1c187ccdc874536a0e581e009427837659519148f57869bb9be"
 dependencies = [
  "base64 0.23.1",
  "hex",
