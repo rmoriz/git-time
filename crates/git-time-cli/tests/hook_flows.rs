@@ -482,6 +482,16 @@ impl Repo {
         self.dir.path()
     }
 
+    /// A repository with one sealed base commit and a live stub TSA, in git's
+    /// SHA-256 object format.
+    fn new_sha256() -> Self {
+        let mut repo = Self::upright();
+        repo.init_with(&["--object-format=sha256"]);
+        repo.serve();
+        repo.commit("base");
+        repo
+    }
+
     /// A repository with a base commit and a TSA nothing listens on.
     fn with_down_tsa() -> Self {
         let mut repo = Self::upright();
@@ -504,8 +514,16 @@ impl Repo {
     }
 
     fn init(&mut self) {
+        self.init_with(&[]);
+    }
+
+    /// [`Self::init`], with extra `git init` arguments such as
+    /// `--object-format=sha256`.
+    fn init_with(&mut self, init_args: &[&str]) {
         let path = self.dir.path().to_path_buf();
-        git(&path, &["init", "-q", "-b", "main"]);
+        let mut init = vec!["init", "-q", "-b", "main"];
+        init.extend_from_slice(init_args);
+        git(&path, &init);
         git(&path, &["config", "user.name", "Test"]);
         git(&path, &["config", "user.email", "t@example.com"]);
         git(&path, &["config", "commit.gpgsign", "false"]);
@@ -611,14 +629,21 @@ impl Repo {
 
     /// Commit the file `name` and return the commit id.
     fn commit(&self, message: &str) -> String {
+        self.commit_with(message, &[])
+    }
+
+    /// [`Self::commit`], with extra `git commit` arguments such as `-S`.
+    fn commit_with(&self, message: &str, extra: &[&str]) -> String {
         let name = format!("{}.txt", message.replace(' ', "-"));
         std::fs::write(self.path().join(&name), message).expect("write file");
         git(self.path(), &["add", &name]);
         let index = self.dates.fetch_add(1, Ordering::SeqCst);
         let date = format!("2020-01-01T00:00:{index:02}Z");
+        let mut args = vec!["commit", "-q", "-m", message, "--date", date.as_str()];
+        args.extend_from_slice(extra);
         let output = git_output_env(
             self.path(),
-            &["commit", "-q", "-m", message, "--date", &date],
+            &args,
             b"",
             &[("GIT_COMMITTER_DATE", date.as_str())],
         );
@@ -809,6 +834,90 @@ fn a_plain_commit_is_sealed() {
 
     let head = repo.head();
     assert_rewrite(&repo, &head, &expected);
+}
+
+/// A repository in git's SHA-256 object format seals and verifies end to end.
+///
+/// The same trailer has to survive in a 64-hex object, `X-RFC3161-Object` has to
+/// accept the wider id, and `verify` has to agree — the seal is worth nothing if
+/// the verifier cannot read it back.
+#[test]
+fn a_sha256_repository_is_sealed_and_verified() {
+    let repo = Repo::new_sha256();
+    let format = text(&git(repo.path(), &["rev-parse", "--show-object-format"]));
+    assert_eq!(format.trim(), "sha256");
+
+    let base = repo.head();
+    assert_eq!(base.len(), 64, "a SHA-256 object id");
+    assert!(repo.is_sealed(&base), "the base commit is sealed");
+    assert_eq!(repo.blocks(&base), 1);
+
+    let expected = shape(repo.snapshot(&base).tree, vec![base]);
+    let output = git_output(
+        repo.path(),
+        &["commit", "--allow-empty", "-m", "sha256"],
+        b"",
+    );
+    let said = assert_said(&output);
+    let head = repo.head();
+    assert_eq!(head.len(), 64, "a SHA-256 object id");
+    assert_eq!(
+        said,
+        format!("rfc3161: sealed {} by 1/1 TSA(s)", &head[..7])
+    );
+    assert_rewrite(&repo, &head, &expected);
+
+    let verify = run_time(repo.path(), &["verify", "HEAD"], &[]);
+    let stdout = text(&verify.stdout);
+    assert!(verify.status.success(), "verify failed: {stdout}");
+    assert!(stdout.contains("PASS"), "{stdout}");
+    assert!(stdout.contains(&head[..7]), "{stdout}");
+}
+
+/// A signed commit in a SHA-256 repository is rewritten under
+/// `gpgsig-sha256`, not `gpgsig`, and git still accepts the signature.
+///
+/// This is the combination a hardcoded `gpgsig` breaks silently: git reads the
+/// commit as unsigned and nobody notices until an audit.
+#[test]
+fn a_signed_sha256_commit_is_resealed_under_gpgsig_sha256() {
+    let repo = Repo::new_sha256();
+    let key = signing_key();
+    git(repo.path(), &["config", "user.signingkey", key]);
+    git(repo.path(), &["config", "gpg.format", "openpgp"]);
+
+    let output = git_output(
+        repo.path(),
+        &["commit", "--allow-empty", "-S", "-m", "signed sha256"],
+        b"",
+    );
+    let said = assert_said(&output);
+    assert!(said.starts_with("rfc3161: sealed "), "{said}");
+
+    let head = repo.head();
+    assert_eq!(head.len(), 64, "a SHA-256 object id");
+    let object = repo.object(&head);
+    assert!(
+        object.contains("\ngpgsig-sha256 "),
+        "the signature went back under gpgsig-sha256: {object}"
+    );
+    assert!(
+        !object.contains("\ngpgsig "),
+        "no SHA-1 signature header was invented: {object}"
+    );
+    assert!(repo.is_sealed(&head), "the commit is sealed");
+
+    let verified = git_output(repo.path(), &["verify-commit", &head], b"");
+    assert!(
+        verified.status.success(),
+        "git verify-commit failed: {}",
+        text(&verified.stderr)
+    );
+
+    let verify = run_time(repo.path(), &["verify", "--require-signed", "HEAD"], &[]);
+    let stdout = text(&verify.stdout);
+    assert!(verify.status.success(), "verify failed: {stdout}");
+    assert!(stdout.contains("PASS"), "{stdout}");
 }
 
 /// A plain-`http` authority warns at seal, because the imprint travels in the
