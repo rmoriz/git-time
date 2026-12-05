@@ -6,6 +6,11 @@
     unsafe_code,
     reason = "the allocator wrapper measures peak allocation and forwards to the system allocator unchanged"
 )]
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "test fixtures use fixed-width literals"
+)]
 
 use git_time_core::imprint::{Alg, Digest, digest};
 use git_time_core::store::{
@@ -93,7 +98,9 @@ fn imprint() -> Digest {
 }
 
 fn oid() -> String {
-    "4f1c9e0".repeat(5) + "01234"
+    let mut oid = "4f1c9e0".repeat(5);
+    oid.push_str("01234");
+    oid
 }
 
 /// Deterministic pseudo-random bytes, so zstd cannot collapse them into a run.
@@ -639,7 +646,7 @@ fn every_token_can_be_dropped_until_only_the_imprint_and_failures_remain() {
 
     let encoded = encode(&original, limit).expect("fits once all tokens are gone");
     let decoded = decode(&encoded).expect("decodes").expect("has a block");
-    assert!(decoded.tokens.is_empty());
+    assert_eq!(decoded.tokens, [] as [git_time_core::store::TokenRecord; 0]);
     assert_eq!(decoded.failures.len(), 3);
     assert!(
         decoded
@@ -796,6 +803,8 @@ fn decode_rejects_a_base64url_payload_that_is_not_a_zstd_frame() {
 
 #[test]
 fn a_frame_announcing_more_than_the_cap_is_rejected_before_reading() {
+    use base64::Engine as _;
+
     // One-shot compression writes the content size into the frame header, so
     // the cap can be enforced without inflating anything. Zeros keep the
     // compressed input tiny while the announcement is huge.
@@ -808,7 +817,6 @@ fn a_frame_announcing_more_than_the_cap_is_rejected_before_reading() {
     );
     assert!(compressed.len() < 64 * 1024, "{}", compressed.len());
 
-    use base64::Engine as _;
     let tst = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&compressed);
     let encoded = format!(
         "{PREFIX}Imprint: {}\n{PREFIX}Token: ver=1; id=x; alg=sha256; nonce=9c1f; tst={tst}\n",
@@ -837,6 +845,7 @@ fn a_frame_announcing_more_than_the_cap_is_rejected_before_reading() {
 
 #[test]
 fn a_streamed_frame_is_cut_off_at_the_cap_without_being_inflated_whole() {
+    use base64::Engine as _;
     use std::io::Write as _;
 
     // A streamed frame carries no content size, so only the read path can
@@ -853,16 +862,15 @@ fn a_streamed_frame_is_cut_off_at_the_cap_without_being_inflated_whole() {
         "the frame must not announce its size, or the header path would short-circuit"
     );
 
-    use base64::Engine as _;
     let tst = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&compressed);
-    let encoded = format!(
+    let encoded_block = format!(
         "{PREFIX}Imprint: {}\n{PREFIX}Token: ver=1; id=x; alg=sha256; nonce=9c1f; tst={tst}\n",
         imprint().to_trailer_value()
     );
 
     peak_reset();
     let start = Instant::now();
-    match decode(encoded.as_bytes()) {
+    match decode(encoded_block.as_bytes()) {
         Err(DecodeError::InvalidField { field, reason }) => {
             assert_eq!(field, "tst");
             assert!(reason.contains("cap"), "{reason}");
@@ -948,7 +956,10 @@ fn a_token_exactly_at_the_cap_still_round_trips() {
         .expect("has a block");
     assert_eq!(decoded.tokens.len(), 1);
     assert_eq!(decoded.tokens[0].token.len(), MAX_TOKEN_BYTES);
-    assert!(decoded.failures.is_empty());
+    assert_eq!(
+        decoded.failures,
+        [] as [git_time_core::store::FailureRecord; 0]
+    );
 }
 
 #[test]
@@ -1153,6 +1164,8 @@ fn encoding_the_same_block_twice_is_deterministic() {
 
 #[test]
 fn tst_is_the_zstd_compressed_base64url_token() {
+    use base64::Engine as _;
+
     // Highly compressible token bytes, so the level-19 compression is visible.
     let mut original = block();
     original.tokens = vec![TokenRecord {
@@ -1163,7 +1176,6 @@ fn tst_is_the_zstd_compressed_base64url_token() {
     let encoded = String::from_utf8(encode(&original, usize::MAX).expect("fits")).expect("ASCII");
     let wire = tst_of(encoded.split('\n').nth(2).expect("token line"));
 
-    use base64::Engine as _;
     let compressed = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(wire)
         .expect("base64url");

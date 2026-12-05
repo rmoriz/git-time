@@ -161,6 +161,12 @@ impl Repo {
     /// is kept, because "not a repository" is not the only reason git says no —
     /// a broken `.git` file or a repository owned by another user reads very
     /// differently and must not be flattened into one message.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::NotARepo`] carrying git's stderr when the path is not a
+    /// repository, and [`RepoError::Io`] when git cannot be started or its
+    /// output cannot be collected.
     pub fn open(path: &Path) -> Result<Self, RepoError> {
         let run = run_git(path, &["rev-parse", "--git-dir"], None)?;
         if !run.succeeded() {
@@ -207,6 +213,12 @@ impl Repo {
     /// value containing spaces or metacharacters cannot change the command. Both
     /// line-ending bytes are trimmed: a value read from a CRLF config would
     /// otherwise carry a `\r` into comparisons.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Git`] when `git config --get` fails for a reason other than
+    /// "unset" (exit 1), and [`RepoError::Io`] when git cannot be started or its
+    /// output cannot be collected.
     pub fn config(&self, key: &str) -> Result<Option<String>, RepoError> {
         let args = ["config", "--get", key];
         let run = self.run(&args, None)?;
@@ -220,6 +232,11 @@ impl Repo {
 
     /// Like [`Repo::config`], but a key set to the empty string counts as
     /// unset, the way git treats `key =` for settings that name something.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`Repo::config`] reports: [`RepoError::Git`] for a config query
+    /// that fails, [`RepoError::Io`] when git cannot be run.
     pub fn config_non_empty(&self, key: &str) -> Result<Option<String>, RepoError> {
         Ok(self.config(key)?.filter(|value| !value.is_empty()))
     }
@@ -233,6 +250,12 @@ impl Repo {
     /// the *last* value wins, so a caller takes the last pair for a key.
     ///
     /// A pattern that matches nothing is an empty list, not an error.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Git`] when `git config --get-regexp` fails for a reason other
+    /// than "nothing matched" (exit 1), and [`RepoError::Io`] when git cannot be
+    /// started or its output cannot be collected.
     pub fn config_entries(&self, pattern: &str) -> Result<Vec<(String, String)>, RepoError> {
         let args = ["config", "--get-regexp", pattern];
         let run = self.run(&args, None)?;
@@ -280,6 +303,12 @@ impl Repo {
     ///
     /// A repository without a commit yet has no answer: the branch HEAD is on
     /// exists, but nothing is at its tip.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::NoHead`] when HEAD does not resolve to a commit (an unborn
+    /// branch or a detached HEAD at a missing object), [`RepoError::Git`] for a
+    /// failing git query, and [`RepoError::Io`] when git cannot be run.
     pub fn head(&self) -> Result<Head, RepoError> {
         let args = ["symbolic-ref", "-q", "HEAD"];
         let symbolic = self.run(&args, None)?;
@@ -313,6 +342,13 @@ impl Repo {
     /// [`RepoError::NotACommit`]. A missing object, a corrupt one or a
     /// repository git cannot read keeps its own error instead of being
     /// flattened into "not a commit".
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::NotACommit`] when git positively reports another object
+    /// type, [`RepoError::Git`] when the read fails for any other reason,
+    /// [`RepoError::Parse`] when the bytes are not a well-formed commit, and
+    /// [`RepoError::Io`] when git cannot be run.
     pub fn read_commit(&self, oid: &str) -> Result<(CommitObject, Vec<u8>), RepoError> {
         let args = ["cat-file", "commit", oid];
         let run = self.run(&args, None)?;
@@ -349,6 +385,12 @@ impl Repo {
     /// proof of well-formedness. The authoritative check is the seal pipeline's
     /// own "strip the composed object and compare it to the sealed pre-image"
     /// assertion; fsck is the early, cheaper warning in front of it.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Rejected`] carrying git's stderr when git refuses the
+    /// object, [`RepoError::Git`] when git answers with something that is not an
+    /// object id, and [`RepoError::Io`] when git cannot be run.
     pub fn write_commit(&self, bytes: &[u8]) -> Result<String, RepoError> {
         let args = ["hash-object", "-w", "-t", "commit", "--stdin"];
         let run = self.run(&args, Some(bytes))?;
@@ -365,6 +407,11 @@ impl Repo {
     /// names the object can be filled in before it is known whether a rewrite is
     /// even written. git's fsck still runs, so an object it would refuse is
     /// reported here too.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Git`] when git fails or answers with something that is not an
+    /// object id, and [`RepoError::Io`] when git cannot be run.
     pub fn hash_commit(&self, bytes: &[u8]) -> Result<String, RepoError> {
         let args = ["hash-object", "-t", "commit", "--stdin"];
         let run = self.run(&args, Some(bytes))?;
@@ -396,6 +443,12 @@ impl Repo {
     /// `core.logAllRefUpdates=false` (off by default in bare repositories) drops
     /// it, and the move still succeeds. The audit evidence is the trailered
     /// object plus the ref value, never the reflog.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Io`] when git cannot be started, and [`RepoError::Git`] when
+    /// the resolving `rev-parse` fails; a refused `update-ref` is a
+    /// [`CasOutcome`] value, not an error.
     pub fn cas_update(&self, head: &Head, old: &str, new: &str) -> Result<CasOutcome, RepoError> {
         let refname = head.refname();
         let args = ["update-ref", "-m", REFLOG_MESSAGE, refname, new, old];
@@ -432,6 +485,12 @@ impl Repo {
     }
 
     /// The commit `refname` currently names, if it names one at all.
+    ///
+    /// # Errors
+    ///
+    /// [`RepoError::Git`] when `git rev-parse` fails for a reason other than
+    /// "does not resolve" (exit 1), and [`RepoError::Io`] when git cannot be
+    /// started or its output cannot be collected.
     pub fn resolve_ref(&self, refname: &str) -> Result<Option<String>, RepoError> {
         let args = ["rev-parse", "-q", "--verify", refname];
         let run = self.run(&args, None)?;

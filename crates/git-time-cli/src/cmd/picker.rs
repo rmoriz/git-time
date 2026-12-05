@@ -656,7 +656,7 @@ impl Raw {
     ///
     /// An escape byte is followed by up to two more in the same sequence.
     #[must_use]
-    pub fn read_key(&mut self) -> Vec<u8> {
+    pub fn read_key() -> Vec<u8> {
         let mut bytes = Vec::with_capacity(3);
         let mut byte = [0_u8; 1];
         match std::io::stdin().read(&mut byte) {
@@ -674,7 +674,7 @@ impl Raw {
     }
 
     /// Paint one frame, clearing what was there.
-    pub fn paint(&self, frame: &str) {
+    pub fn paint(frame: &str) {
         print!("\x1b[H\x1b[2J{frame}");
         let _ = std::io::stdout().flush();
     }
@@ -788,8 +788,8 @@ pub(crate) fn skip_of(missing: &[usize], count: usize) -> Vec<usize> {
 /// table goes through [`take`], so the cell vocabulary cannot drift between
 /// them — between keys it is fed by [`absorb`], and once at the end by
 /// [`probe::Prober::settle`]'s returned results.
-pub(crate) fn absorb(prober: &probe::Prober, probes: &mut Probes) -> bool {
-    take(probes, prober.drain())
+pub(crate) fn absorb(worker: &probe::Prober, probes: &mut Probes) -> bool {
+    take(probes, worker.drain())
 }
 
 /// Write `results` into `probes`, answering whether any arrived.
@@ -827,7 +827,7 @@ fn take(probes: &mut Probes, results: Vec<(usize, probe::Served)>) -> bool {
 /// Drain order is not round order: this does not supersede an answer already in
 /// flight, so a slow earlier reply can land after the fresh one and stick. A
 /// refresh makes the newest answer likely, not certain.
-fn refresh(presets: &[Preset], probes: &mut Probes, prober: &probe::Prober) {
+fn refresh(presets: &[Preset], probes: &mut Probes, worker: &probe::Prober) {
     let mut idle = Vec::new();
     for (index, preset) in presets.iter().enumerate() {
         if preset.fingerprints.is_empty() {
@@ -836,7 +836,7 @@ fn refresh(presets: &[Preset], probes: &mut Probes, prober: &probe::Prober) {
             probes.set(index, Cell::Pending);
         }
     }
-    prober.refresh(&idle);
+    worker.refresh(&idle);
 }
 
 /// Drive the UI until a key saves or aborts.
@@ -856,7 +856,8 @@ pub fn run(
     presets: &'static [Preset],
     probes: &mut Probes,
 ) -> Option<Outcome> {
-    let mut terminal = Raw::open().or_else(|| {
+    // Held for the whole run: dropping it puts the terminal back.
+    let _terminal = Raw::open().or_else(|| {
         eprintln!("rfc3161: note: no raw terminal; falling back to the line prompt");
         None
     })?;
@@ -865,11 +866,11 @@ pub fn run(
     *probes = seeded;
     let (mut rows, mut cols) = size();
     // The frame is on the screen before the first socket opens.
-    terminal.paint(&frame(selection, presets, probes, rows, cols));
-    let prober = probe::Prober::start(presets, probe::network_fetch(), &skip);
+    Raw::paint(&frame(selection, presets, probes, rows, cols));
+    let worker = probe::Prober::start(presets, probe::network_fetch(), &skip);
     loop {
-        let bytes = terminal.read_key();
-        let answered = absorb(&prober, probes);
+        let bytes = Raw::read_key();
+        let answered = absorb(&worker, probes);
         let Some(key) = parse_key(&bytes) else {
             // The only silent changes the frame shows are an answer and a resize.
             let (next_rows, next_cols) = size();
@@ -879,26 +880,26 @@ pub fn run(
                 cols = next_cols;
             }
             if resized || answered {
-                terminal.paint(&frame(selection, presets, probes, rows, cols));
+                Raw::paint(&frame(selection, presets, probes, rows, cols));
             }
             continue;
         };
         (rows, cols) = size();
         if key == Key::Refresh {
-            refresh(presets, probes, &prober);
-            terminal.paint(&frame(selection, presets, probes, rows, cols));
+            refresh(presets, probes, &worker);
+            Raw::paint(&frame(selection, presets, probes, rows, cols));
             continue;
         }
         match selection.apply_key(key, presets.len()) {
-            Outcome::Stay => terminal.paint(&frame(selection, presets, probes, rows, cols)),
+            Outcome::Stay => Raw::paint(&frame(selection, presets, probes, rows, cols)),
             outcome => {
                 // The key is the last one: nothing new is fetched, and the rows
                 // already in flight get `SETTLE` to answer. The frame they reach
                 // is wiped with the alternate screen right after, but the worker
                 // wrote the cache before sending, so the next run reads it.
                 // Painting has to happen before `Raw` drops and the screen goes.
-                if take(probes, prober.settle()) {
-                    terminal.paint(&frame(selection, presets, probes, rows, cols));
+                if take(probes, worker.settle()) {
+                    Raw::paint(&frame(selection, presets, probes, rows, cols));
                 }
                 return Some(outcome);
             }
@@ -917,7 +918,7 @@ mod tests {
     use crate::cmd::probe::Cached;
     use git_time_core::presets;
 
-    /// The captured FreeTSA root, which is the one fixture a preset publishes.
+    /// The captured `FreeTSA` root, which is the one fixture a preset publishes.
     const FREETSA_ROOT: &[u8] =
         include_bytes!("../../../git-time-core/tests/fixtures/freetsa_root.pem");
 
@@ -940,10 +941,10 @@ mod tests {
 
     /// A served answer with a fingerprint no bundle here holds.
     fn cached(not_after: &str) -> Cached {
-        cached_of(not_after, "aa".repeat(32))
+        cached_of(not_after, &"aa".repeat(32))
     }
 
-    fn cached_of(not_after: &str, fingerprint: impl ToString) -> Cached {
+    fn cached_of(not_after: &str, fingerprint: &impl ToString) -> Cached {
         Cached {
             not_after: not_after.to_owned(),
             fingerprint: fingerprint.to_string(),
@@ -968,7 +969,7 @@ mod tests {
             .to_owned()
     }
 
-    /// The FreeTSA root's fingerprint in `anchors::fingerprint` spelling.
+    /// The `FreeTSA` root's fingerprint in `anchors::fingerprint` spelling.
     fn freetsa_fp() -> String {
         let text = std::str::from_utf8(FREETSA_ROOT).expect("PEM is text");
         let body = text
@@ -979,7 +980,7 @@ mod tests {
         super::anchors::fingerprint(&BASE64.decode(body).expect("base64"))
     }
 
-    /// Hold a temp home with the FreeTSA fixture pinned, so `XDG_CONFIG_HOME`
+    /// Hold a temp home with the `FreeTSA` fixture pinned, so `XDG_CONFIG_HOME`
     /// does not outlive the directory it names. The caller holds the lock
     /// across the frame and keeps the directory alive.
     fn pinned_home() -> tempfile::TempDir {
@@ -993,7 +994,7 @@ mod tests {
         xdg
     }
 
-    /// Pin the FreeTSA fixture here, probe freetsa with `cell` and return its
+    /// Pin the `FreeTSA` fixture here, probe freetsa with `cell` and return its
     /// row with the temp home.
     fn pinned_and_probed(cell: Cell) -> (String, tempfile::TempDir) {
         let xdg = pinned_home();
@@ -1040,7 +1041,7 @@ mod tests {
         press(&mut selection, Key::Toggle);
         assert_eq!(selection.chosen(), [1]);
         press(&mut selection, Key::Toggle);
-        assert!(selection.chosen().is_empty());
+        assert!(matches!(selection.chosen(), []));
     }
 
     #[test]
@@ -1049,7 +1050,7 @@ mod tests {
         press(&mut selection, Key::All);
         assert_eq!(selection.chosen().len(), presets::PRESETS.len());
         press(&mut selection, Key::None);
-        assert!(selection.chosen().is_empty());
+        assert!(matches!(selection.chosen(), []));
     }
 
     #[test]
@@ -1060,7 +1061,7 @@ mod tests {
         press(&mut selection, Key::All);
         assert_eq!(selection.chosen().len(), presets::PRESETS.len());
         press(&mut selection, Key::None);
-        assert!(selection.chosen().is_empty());
+        assert!(matches!(selection.chosen(), []));
         assert_eq!(press(&mut selection, Key::Enter), Outcome::Save(Vec::new()));
     }
 
@@ -1103,7 +1104,7 @@ mod tests {
         let mut selection = picked();
         press(&mut selection, Key::Typed('1'));
         assert_eq!(press(&mut selection, Key::Escape), Outcome::Stay);
-        assert!(selection.typed().is_empty());
+        assert_eq!(selection.typed(), "");
         assert_eq!(press(&mut selection, Key::Escape), Outcome::Abort);
     }
 
@@ -1642,7 +1643,7 @@ mod tests {
 
     #[test]
     fn unpublished_is_tofu() {
-        assert!(unpublished().fingerprints.is_empty());
+        assert!(matches!(unpublished().fingerprints, []));
         assert_eq!(published_without_bundle().fingerprints, ["AA:BB:CC"]);
     }
 
@@ -1910,14 +1911,14 @@ mod tests {
         // FreeTSA's root is pinned (2041-03-07); the probe names a root the
         // bundle does not hold, so the pin is marked.
         let (line, _home) =
-            pinned_and_probed(Cell::Known(cached_of("2035-02-09", "cc".repeat(32))));
+            pinned_and_probed(Cell::Known(cached_of("2035-02-09", &"cc".repeat(32))));
         assert!(line.contains("pin 2041-03-07 !"), "{line:?}");
     }
 
     #[test]
     fn a_served_root_the_bundle_holds_stays_quiet() {
         let _xdg = crate::cmd::probe::tests::xdg_lock();
-        let (line, _home) = pinned_and_probed(Cell::Known(cached_of("2041-03-07", freetsa_fp())));
+        let (line, _home) = pinned_and_probed(Cell::Known(cached_of("2041-03-07", &freetsa_fp())));
         assert!(!line.contains('!'), "{line:?}");
     }
 
@@ -1937,7 +1938,7 @@ mod tests {
         let _home = pinned_home();
         let _ = super::probe::store(
             "freetsa",
-            &cached_of("2035-02-09", "cc".repeat(32)),
+            &cached_of("2035-02-09", &"cc".repeat(32)),
             jiff::Timestamp::now(),
         );
         let index = index_of("freetsa");
@@ -2056,7 +2057,7 @@ mod tests {
         let freetsa = index_of("freetsa");
         let _ = super::probe::store(
             "freetsa",
-            &cached_of("2035-02-09", cached_sha256("freetsa")),
+            &cached_of("2035-02-09", &cached_sha256("freetsa")),
             jiff::Timestamp::now(),
         );
         let (probes, missing) = super::seed(&presets::PRESETS, jiff::Timestamp::now());
@@ -2099,7 +2100,7 @@ mod tests {
         );
         let _ = super::probe::store(
             "certum",
-            &cached_of("2035-02-09", unknown_sha256()),
+            &cached_of("2035-02-09", &unknown_sha256()),
             jiff::Timestamp::now(),
         );
         let (probes, missing) = super::seed(&presets::PRESETS, jiff::Timestamp::now());
@@ -2115,7 +2116,7 @@ mod tests {
         // inside the TTL.
         let _ = super::probe::store(
             "freetsa",
-            &cached_of("2035-02-09", unknown_sha256()),
+            &cached_of("2035-02-09", &unknown_sha256()),
             jiff::Timestamp::now(),
         );
         let (probes, missing) = super::seed(&presets::PRESETS, jiff::Timestamp::now());
@@ -2159,7 +2160,7 @@ mod tests {
         let _cache = empty_cache();
         let _ = super::probe::store(
             "certum",
-            &cached_of("2035-02-09", unknown_sha256()),
+            &cached_of("2035-02-09", &unknown_sha256()),
             jiff::Timestamp::now(),
         );
         let (_, missing) = super::seed(&presets::PRESETS, jiff::Timestamp::now());
@@ -2183,7 +2184,7 @@ mod tests {
         // width rule is what accepts it.
         let _ = super::probe::store(
             "certum",
-            &cached_of("2035-02-09", unknown_sha256()),
+            &cached_of("2035-02-09", &unknown_sha256()),
             jiff::Timestamp::now(),
         );
         // The handover `run` performs. Every other row answers prose except
@@ -2204,11 +2205,11 @@ mod tests {
                 }
             })
         };
-        let prober = super::probe::Prober::start(&presets::PRESETS, fetch, &skip);
+        let worker = super::probe::Prober::start(&presets::PRESETS, fetch, &skip);
         let before = probes.clone();
-        wait(&prober);
+        wait(&worker);
         assert!(
-            super::absorb(&prober, &mut probes),
+            super::absorb(&worker, &mut probes),
             "the answer changed the frame"
         );
         assert!(matches!(probes.cell(index), Cell::Known(_)));
@@ -2228,10 +2229,10 @@ mod tests {
         }
 
         known.store(false, std::sync::atomic::Ordering::Relaxed);
-        prober.refresh(&skip);
-        wait(&prober);
+        worker.refresh(&skip);
+        wait(&worker);
         assert!(
-            super::absorb(&prober, &mut probes),
+            super::absorb(&worker, &mut probes),
             "the newer answer repaints"
         );
         assert!(matches!(probes.cell(index), Cell::Failed));
@@ -2239,7 +2240,7 @@ mod tests {
             matches!(probes.cell(cached_row), Cell::Known(_)),
             "still seeded"
         );
-        assert!(!super::absorb(&prober, &mut probes), "nothing left to show");
+        assert!(!super::absorb(&worker, &mut probes), "nothing left to show");
     }
 
     #[test]
@@ -2248,7 +2249,7 @@ mod tests {
         let certum = index_of("certum");
         let _ = super::probe::store(
             "certum",
-            &cached_of("2035-02-09", unknown_sha256()),
+            &cached_of("2035-02-09", &unknown_sha256()),
             jiff::Timestamp::now(),
         );
         // A gate parks the workers, so no answer can replace the cells the
@@ -2266,10 +2267,10 @@ mod tests {
                 Ok::<Vec<u8>, String>(b"<html>not a certificate</html>".to_vec())
             })
         };
-        let prober = super::probe::Prober::start(&presets::PRESETS, Arc::clone(&fetch), &[]);
+        let worker = super::probe::Prober::start(&presets::PRESETS, Arc::clone(&fetch), &[]);
         let mut probes = Probes::idle(presets::PRESETS.len());
         probes.set(certum, Cell::Known(cached("2035-02-09")));
-        super::refresh(&presets::PRESETS, &mut probes, &prober);
+        super::refresh(&presets::PRESETS, &mut probes, &worker);
         assert!(matches!(probes.cell(certum), Cell::Pending), "asked again");
         // Nothing is dropped up front: until a `Known` answer overwrites it, the
         // old entry survives a refresh whose replies fail.
@@ -2282,11 +2283,11 @@ mod tests {
         // so it is not queued and keeps its own wording.
         let tofu: &'static [presets::Preset] = Box::leak(vec![unpublished()].into_boxed_slice());
         // As `run` starts it: the idle row is already skipped by the seed.
-        let tofu_prober = super::probe::Prober::start(tofu, fetch, &[0]);
+        let tofu_worker = super::probe::Prober::start(tofu, fetch, &[0]);
         let mut tofu_probes = Probes::idle(1);
-        super::refresh(tofu, &mut tofu_probes, &tofu_prober);
+        super::refresh(tofu, &mut tofu_probes, &tofu_worker);
         assert!(matches!(tofu_probes.cell(0), Cell::Idle), "tofu stays tofu");
-        assert_eq!(tofu_prober.pending(), 0, "nothing was queued");
+        assert_eq!(tofu_worker.pending(), 0, "nothing was queued");
 
         // Let the first prober's workers out of the gate; the drop alone would
         // close the queue but they are parked inside the fetch.

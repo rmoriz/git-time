@@ -16,7 +16,7 @@
 //! the request in flight, so a seal here is a real seal and the pinned anchor is
 //! the throwaway CA made for the run.
 //!
-//! The certificates are built for the older `openssl` a run may meet (LibreSSL,
+//! The certificates are built for the older `openssl` a run may meet (`LibreSSL`,
 //! OpenSSL 1.1.1) as well as a current one: `-sha256` and a named curve, because
 //! their defaults (SHA-1 signatures, explicit EC parameters) are outside what
 //! `webpki` verifies, a per-CA serial file because `-CAcreateserial` writes into
@@ -63,14 +63,17 @@ fn insulate() {
     ONCE.call_once(|| {
         // SAFETY: the only writer of these variables in the binary, run before
         // anything spawns git or the binary under test.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-            std::env::remove_var("GIT_DIR");
-            std::env::remove_var("GIT_WORK_TREE");
-            std::env::remove_var("GIT_INDEX_FILE");
-            std::env::remove_var("GIT_TIME_SKIP");
-        }
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns a child.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_DIR") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_WORK_TREE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_INDEX_FILE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_TIME_SKIP") };
     });
 }
 
@@ -101,7 +104,7 @@ fn pstr(path: &Path) -> String {
 
 /// A per-authority serial file for `openssl x509 -CAserial`.
 ///
-/// LibreSSL's `-CAcreateserial` ignores the CA's directory and writes a bare
+/// `LibreSSL`'s `-CAcreateserial` ignores the CA's directory and writes a bare
 /// `.srl` into the shared temp directory, so parallel fixtures race on one file
 /// and occasionally read it half-written. Owning the path keeps them apart.
 fn serial(ca: &Path) -> String {
@@ -127,7 +130,7 @@ fn ca_config(dir: &Path) -> String {
     pstr(&path)
 }
 
-/// The captured FreeTSA root, the one published fingerprint a test can match.
+/// The captured `FreeTSA` root, the one published fingerprint a test can match.
 fn freetsa_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../git-time-core/tests/fixtures/freetsa_root.pem")
 }
@@ -653,10 +656,10 @@ impl Repo {
         )]
     }
 
-    /// A fetch that answers FreeTSA's own URL with the fixture root and every
+    /// A fetch that answers `FreeTSA`'s own URL with the fixture root and every
     /// other URL with the throwaway CA.
     ///
-    /// Only FreeTSA's root is kept as a fixture, so it is the one preset whose
+    /// Only `FreeTSA`'s root is kept as a fixture, so it is the one preset whose
     /// published fingerprint can be matched here. The other pinned presets get
     /// the throwaway CA and are therefore refused — the mismatch path, which an
     /// install has to survive.
@@ -843,6 +846,8 @@ fn install_honours_core_hooks_path() {
 
 #[test]
 fn a_foreign_hook_is_chained_and_still_runs_first() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let repo = Repo::new();
     let original = repo.hooks_dir().join("post-commit");
     let side_effect = repo.path().join("chained.log");
@@ -854,7 +859,7 @@ fn a_foreign_hook_is_chained_and_still_runs_first() {
         ),
     )
     .expect("write foreign hook");
-    use std::os::unix::fs::PermissionsExt as _;
+
     std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o755))
         .expect("chmod foreign hook");
 
@@ -887,11 +892,12 @@ fn a_foreign_hook_is_chained_and_still_runs_first() {
 
 #[test]
 fn a_failing_foreign_pre_commit_still_blocks_the_commit() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let repo = Repo::new();
     repo.config("time.gate", "pre-commit");
     let original = repo.hooks_dir().join("pre-commit");
     std::fs::write(&original, "#!/bin/sh\nexit 1\n").expect("write foreign hook");
-    use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o755))
         .expect("chmod foreign hook");
 
@@ -922,11 +928,12 @@ fn a_failing_foreign_pre_commit_still_blocks_the_commit() {
 
 #[test]
 fn uninstall_restores_the_original_and_is_idempotent() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let repo = Repo::new();
     let original = repo.hooks_dir().join("post-commit");
     let bytes = b"#!/bin/sh\n# exactly these bytes, no newline at the end";
     std::fs::write(&original, bytes).expect("write foreign hook");
-    use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700))
         .expect("chmod foreign hook");
 
@@ -1212,10 +1219,10 @@ fn doctor_problems_no_root_valid_now() {
         .lines()
         .find(|line| line.contains("accept a fresh one: "))
         .unwrap_or_else(|| panic!("the hint: {stdout}"));
-    let command = hint
-        .split_once("git time ")
-        .map(|(_, command)| command.trim_end_matches(')').trim())
-        .unwrap_or_else(|| panic!("the command: {hint}"));
+    let command = hint.split_once("git time ").map_or_else(
+        || panic!("the command: {hint}"),
+        |(_, command)| command.trim_end_matches(')').trim(),
+    );
     assert!(!command.contains("<fp>"), "a real fingerprint: {hint}");
     assert!(
         command.contains("--accept stub="),
@@ -1281,10 +1288,10 @@ fn doctor_keeps_naming_an_unconfirmed_pin() {
     assert_eq!(value["anchors"][0]["tofu"], true, "{value}");
 
     // The printed command itself clears the line, the problem and the exit.
-    let command = hint
-        .split_once("git time ")
-        .map(|(_, command)| command.trim_end_matches(')').trim())
-        .unwrap_or_else(|| panic!("the command: {hint}"));
+    let command = hint.split_once("git time ").map_or_else(
+        || panic!("the command: {hint}"),
+        |(_, command)| command.trim_end_matches(')').trim(),
+    );
     let args: Vec<&str> = command.split_whitespace().collect();
     assert!(repo.run_time(&args).status.success(), "{command}");
     let after = repo.run_time(&["doctor"]);
@@ -1460,10 +1467,10 @@ fn doctor_hint_for_a_preset_actually_restores() {
         .lines()
         .find(|line| line.contains("accept a fresh one: "))
         .unwrap_or_else(|| panic!("the hint: {stdout}"));
-    let command = hint
-        .split_once("git time ")
-        .map(|(_, command)| command.trim_end_matches(')').trim())
-        .unwrap_or_else(|| panic!("the command: {hint}"));
+    let command = hint.split_once("git time ").map_or_else(
+        || panic!("the command: {hint}"),
+        |(_, command)| command.trim_end_matches(')').trim(),
+    );
     assert!(
         command.starts_with("tsa restore --accept freetsa="),
         "a preset is restored, not refetched by hand: {hint}"
@@ -1553,9 +1560,9 @@ fn doctor_shows_when_the_anchor_expires() {
 
     // A live anchor is only quiet about a distant date; these fixtures close in
     // two days, so the warning is there as well.
-    let live = Repo::new();
-    assert!(live.install().status.success());
-    let stdout = text(&live.run_time(&["doctor"]).stdout);
+    let live_repo = Repo::new();
+    assert!(live_repo.install().status.success());
+    let stdout = text(&live_repo.run_time(&["doctor"]).stdout);
     assert!(stdout.contains("(expires soon)"), "{stdout}");
 }
 
@@ -1592,10 +1599,10 @@ fn doctor_problems_a_head_anchoring_an_unpinned_root() {
     );
 
     // The command runs as printed: the root is fetched again and accepted.
-    let command = hint
-        .split_once("git time ")
-        .map(|(_, command)| command.trim_end_matches(')').trim())
-        .unwrap_or_else(|| panic!("the command: {hint}"));
+    let command = hint.split_once("git time ").map_or_else(
+        || panic!("the command: {hint}"),
+        |(_, command)| command.trim_end_matches(')').trim(),
+    );
     let args: Vec<&str> = command.split_whitespace().collect();
     let served = [("GIT_TIME_ANCHOR_FETCH_CMD", format!("cat {}", pstr(&moved)))];
     let restored = repo.run_time_env(&args, &served);

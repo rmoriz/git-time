@@ -186,7 +186,7 @@ pub async fn run(directory: Option<PathBuf>, command: Command) -> Exit {
         Command::List { json } => list(&repo, json),
         Command::Remove { id } => remove(&repo, &id),
         Command::Preset { command } => match command {
-            PresetCommand::List { refresh } => preset_list(&repo, refresh).await,
+            PresetCommand::List { refresh } => preset_list(&repo, refresh),
             PresetCommand::Add { name, accept } => preset_add(&repo, &name, &accept).await,
         },
         Command::Select {
@@ -325,6 +325,10 @@ struct Row {
 }
 
 /// One line per configured authority, or the same fields as JSON.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass per authority then one render; splitting would re-open the repo and duplicate the row assembly"
+)]
 fn list(repo: &Repo, json: bool) -> Exit {
     let ids = match anchors::tsa_ids(repo) {
         Ok(ids) => ids,
@@ -627,7 +631,7 @@ fn rotated(
 /// TTL ages it out, and the ` !` a rotation put on the row is read from that
 /// entry while the cell shows `?`. The cache is the only write either way; a
 /// probe pins nothing.
-async fn preset_list(repo: &Repo, refresh: bool) -> Exit {
+fn preset_list(repo: &Repo, refresh: bool) -> Exit {
     let rows = match rows(repo) {
         Ok(rows) => rows,
         Err(exit) => return exit,
@@ -658,7 +662,7 @@ async fn preset_list(repo: &Repo, refresh: bool) -> Exit {
         Vec::new()
     };
     let skip = picker::skip_of(&queue, rows.len());
-    let prober = probe::Prober::start(rows, probe::network_fetch(), &skip);
+    let worker = probe::Prober::start(rows, probe::network_fetch(), &skip);
     // Blocks until the whole queue drains: this is the headless surface, so a
     // caller wants the finished answer. Only the network path bounds a dead
     // authority on its own (its fetch timeout); a stub runs through
@@ -667,13 +671,13 @@ async fn preset_list(repo: &Repo, refresh: bool) -> Exit {
     // more after the loop: a reply sent between that drain and the check would
     // otherwise be left unread and print `…`.
     loop {
-        let _ = picker::absorb(&prober, &mut probes);
-        if prober.pending() == 0 {
+        let _ = picker::absorb(&worker, &mut probes);
+        if worker.pending() == 0 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let _ = picker::absorb(&prober, &mut probes);
+    let _ = picker::absorb(&worker, &mut probes);
     for (index, preset) in rows.iter().enumerate() {
         // The configured bundle path when the repository named one, else the
         // default `install` writes.
@@ -808,6 +812,10 @@ async fn pin_preset(
 ///
 /// An id that is not a preset cannot be fetched without its URL and is named
 /// with the command that would configure it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the evidence pass and the pin loop read one another; a split would thread the named/signed maps through parameters"
+)]
 async fn restore(repo: &Repo, range: Option<&str>, accept: &[String], commits: &[String]) -> Exit {
     let oids = match super::targets(repo, "tsa restore", range, commits) {
         Ok(oids) => oids,
@@ -907,7 +915,10 @@ async fn restore(repo: &Repo, range: Option<&str>, accept: &[String], commits: &
     }
     // The warning for each refusal was already said by `pin_preset`; only the
     // count is left to say here.
-    debug_assert!(refused.iter().all(|(_, reason)| !reason.is_empty()));
+    debug_assert!(
+        refused.iter().all(|(_, reason)| !reason.is_empty()),
+        "a refusal without a reason would print an empty warning"
+    );
     // An id with no preset cannot be fetched: the evidence does not carry the
     // URL, so the fix is the two `add`-then-`fetch` steps by hand.
     for id in &unknown {
@@ -1309,6 +1320,10 @@ fn index(text: &str, count: usize) -> Option<usize> {
 }
 
 /// Disable what is not chosen, then pin what is.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one transaction: the two halves must see the same configured set, and splitting would re-read it"
+)]
 async fn apply(
     repo: &Repo,
     chosen: &[usize],
@@ -1405,15 +1420,15 @@ async fn apply(
                     .map_or_else(
                         || "-".to_owned(),
                         |der| {
-                            let expiry = x509_cert::Certificate::from_der(&der)
-                                .ok()
-                                .map(|certificate| {
+                            let expiry = x509_cert::Certificate::from_der(&der).ok().map_or_else(
+                                || "-".to_owned(),
+                                |certificate| {
                                     anchors::expiry_text(
                                         &anchors::not_after(&certificate),
                                         jiff::Timestamp::now(),
                                     )
-                                })
-                                .unwrap_or_else(|| "-".to_owned());
+                                },
+                            );
                             format!(
                                 "{} {expiry}",
                                 install::digest_for(preset.fingerprints.last().copied(), &der)
@@ -1823,10 +1838,9 @@ mod tests {
         ONCE.get_or_init(|| {
             // SAFETY: assigned at most once per process and to values nothing
             // has cached here; the window is the first `repository` call.
-            unsafe {
-                std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-                std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-            }
+            unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+            // SAFETY: same single assignment as the line above, same window.
+            unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
         });
     }
 
@@ -2180,7 +2194,7 @@ mod tests {
             "2026-12-02 (expires soon)"
         );
         assert_eq!(
-            pin_state(&dated, None, served.clone(), false, soon),
+            pin_state(&dated, None, served, false, soon),
             "fetch 2041-03-07"
         );
         // The lookup decides, not the field: a custom row stays TOFU.
@@ -2297,7 +2311,7 @@ mod tests {
             not_after: "2035-02-09".to_owned(),
             fingerprint: "cc".repeat(32),
         };
-        let held = Cached {
+        let matching = Cached {
             not_after: "2041-03-07".to_owned(),
             fingerprint: "aa".repeat(32),
         };
@@ -2318,11 +2332,11 @@ mod tests {
         assert!(!rotated(
             preset,
             Some(&roots),
-            Cell::Known(held.clone()),
+            Cell::Known(matching.clone()),
             now
         ));
         assert_eq!(
-            pin_state(preset, bundle, Cell::Known(held.clone()), false, now),
+            pin_state(preset, bundle, Cell::Known(matching.clone()), false, now),
             "2041-03-07"
         );
 
@@ -2336,7 +2350,7 @@ mod tests {
                 "the last answer still rotates"
             );
         }
-        let _ = crate::cmd::probe::store("freetsa", &held, now);
+        let _ = crate::cmd::probe::store("freetsa", &matching, now);
         for cell in [Cell::Failed, Cell::Pending, Cell::Idle, Cell::Unpublished] {
             hold();
             assert!(

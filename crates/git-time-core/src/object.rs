@@ -74,6 +74,13 @@ impl CommitObject {
     /// The separator is located before any header line is inspected, so an
     /// object that is both unseparated and malformed reports
     /// [`ParseError::MissingSeparator`].
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Empty`] when `bytes` is empty, [`ParseError::MissingSeparator`]
+    /// when no blank line separates headers from message, and
+    /// [`ParseError::MalformedHeader`] for a line that is neither `name value`
+    /// with a `[a-zA-Z0-9-]+` name nor a continuation of a preceding header.
     pub fn parse(bytes: &[u8]) -> Result<Self, ParseError> {
         if bytes.is_empty() {
             return Err(ParseError::Empty);

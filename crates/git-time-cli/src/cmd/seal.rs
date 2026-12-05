@@ -50,27 +50,26 @@ pub async fn run(
         Ok(policy) => policy,
         Err(error) => return Exit::config(format!("cannot read the policy: {error}")),
     };
-    match range {
-        Some(range) => seal_range(&repo, &policy, &range, force).await,
-        None => {
-            let oid = match head_commit(&repo) {
-                Ok(Some(oid)) => oid,
-                Ok(None) => return Exit::seal("HEAD does not point at a commit"),
-                Err(exit) => return exit,
-            };
-            // A dropped commit was left unsealed on purpose, so sealing it is
-            // only right when asked for: `--force` overrides the drop.
-            if !force && drop::is_dropped(&repo, &oid) {
-                println!("rfc3161: skipped (dropped)");
-                return Exit::ok();
-            }
-            let exit = seal_one(&repo, &policy, &oid, force).await;
-            if force && exit.code() == 0 {
-                // Bound the record: this commit is no longer a drop.
-                drop::prune(&repo);
-            }
-            exit
+    if let Some(range) = range {
+        seal_range(&repo, &policy, &range, force).await
+    } else {
+        let oid = match head_commit(&repo) {
+            Ok(Some(oid)) => oid,
+            Ok(None) => return Exit::seal("HEAD does not point at a commit"),
+            Err(exit) => return exit,
+        };
+        // A dropped commit was left unsealed on purpose, so sealing it is
+        // only right when asked for: `--force` overrides the drop.
+        if !force && drop::is_dropped(&repo, &oid) {
+            println!("rfc3161: skipped (dropped)");
+            return Exit::ok();
         }
+        let exit = seal_one(&repo, &policy, &oid, force).await;
+        if force && exit.code() == 0 {
+            // Bound the record: this commit is no longer a drop.
+            drop::prune(&repo);
+        }
+        exit
     }
 }
 

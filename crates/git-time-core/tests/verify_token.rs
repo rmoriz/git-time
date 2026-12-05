@@ -1,11 +1,11 @@
 //! Fail-closed verification of one RFC 3161 token against pinned anchors.
 //!
-//! Every case runs against the committed FreeTSA fixture, offline. The fixture
-//! is only evidence once the FreeTSA root is pinned; with no anchor the very
+//! Every case runs against the committed `FreeTSA` fixture, offline. The fixture
+//! is only evidence once the `FreeTSA` root is pinned; with no anchor the very
 //! same bytes are `Untrusted`.
 //!
 //! The throwaway tokens are minted with the platform `openssl`, which may be
-//! LibreSSL or OpenSSL 1.1.1: certificates are built with `-sha256` and a named
+//! `LibreSSL` or OpenSSL 1.1.1: certificates are built with `-sha256` and a named
 //! curve (their SHA-1 and explicit-parameter defaults are outside what `webpki`
 //! verifies), the CA serial lives in its own file (`-CAcreateserial` races in the
 //! shared temp directory) and CA extensions come from a config section (1.1.1
@@ -32,13 +32,13 @@ use jiff::Timestamp;
 const GRANTED: &[u8] = include_bytes!("fixtures/resp_granted_freetsa.tsr");
 /// The exact pre-image the token's imprint answers.
 const PAYLOAD: &[u8] = include_bytes!("fixtures/payload.bin");
-/// The pinned FreeTSA root.
+/// The pinned `FreeTSA` root.
 const ROOT_PEM: &str = include_str!("fixtures/freetsa_root.pem");
 
-/// The FreeTSA id every record carries.
+/// The `FreeTSA` id every record carries.
 const ID: &str = "freetsa";
 
-/// The policy FreeTSA actually issued under.
+/// The policy `FreeTSA` actually issued under.
 const POLICY: &str = "1.2.3.4.1";
 
 /// The nonce the fixture request carried, without its DER sign pad.
@@ -95,7 +95,7 @@ fn bundle(dir: &Path, name: &str, bundle: &str) -> PathBuf {
     path
 }
 
-/// A store pinning the FreeTSA root for [`ID`].
+/// A store pinning the `FreeTSA` root for [`ID`].
 fn anchors(dir: &Path) -> AnchorStore {
     let path = bundle(dir, "freetsa.pem", ROOT_PEM);
     AnchorStore::load(&[(ID.to_owned(), path)]).expect("fixture root loads")
@@ -164,7 +164,7 @@ fn genuine_token_with_pinned_root_is_valid() {
     );
 }
 
-/// LibreSSL's `openssl ts -reply` signs SHA-1 whatever the query asks for, so a
+/// `LibreSSL`'s `openssl ts -reply` signs SHA-1 whatever the query asks for, so a
 /// token in the wild may name SHA-1 in its signer info. `ring` has no SHA-1
 /// algorithm, and the token must still verify.
 #[test]
@@ -189,7 +189,7 @@ fn a_sha1_signed_token_is_valid() {
 }
 
 /// RFC 5480 allows the EC parameters to be the full `SpecifiedECDomain`
-/// instead of a named curve; LibreSSL writes exactly that by default. `webpki`
+/// instead of a named curve; `LibreSSL` writes exactly that by default. `webpki`
 /// only looks at the point, so the token must verify without a curve OID.
 #[test]
 fn an_explicit_parameter_curve_is_valid() {
@@ -342,12 +342,16 @@ fn der_len(bytes: &[u8], at: usize) -> (usize, usize) {
     (length, 1 + octets)
 }
 
-/// Drop the mandatory `policy` field from a TSTInfo, keeping the DER valid.
+/// Drop the mandatory `policy` field from a `TSTInfo`, keeping the DER valid.
 fn without_policy_field(tst_info: &[u8]) -> Vec<u8> {
     assert_eq!(tst_info[0], 0x30, "TSTInfo is a SEQUENCE");
     let (sequence_len, sequence_length_octets) = der_len(tst_info, 1);
     let body_start = 1 + sequence_length_octets;
-    assert_eq!(body_start + sequence_len, tst_info.len());
+    assert_eq!(
+        body_start + sequence_len,
+        tst_info.len(),
+        "the SEQUENCE length must span the whole TSTInfo"
+    );
 
     let body = &tst_info[body_start..];
     assert_eq!(body[0], 0x02, "first field is the version");
@@ -365,9 +369,9 @@ fn without_policy_field(tst_info: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Drop the `tsa` field from a TSTInfo, keeping the DER valid.
+/// Drop the `tsa` field from a `TSTInfo`, keeping the DER valid.
 ///
-/// The throwaway tokens reuse the fixture's TSTInfo, which carries FreeTSA's
+/// The throwaway tokens reuse the fixture's `TSTInfo`, which carries `FreeTSA`'s
 /// `tsa` name; under a throwaway signer that name is not the signer's and the
 /// token would be refused as `tsa-name`. The field is the final one (`a0`, long
 /// form), so it and anything after it — extensions in some replies, which are
@@ -377,14 +381,22 @@ fn remove_tsa(tst: &mut Vec<u8>) {
     assert_eq!(tst[0], 0x30, "TSTInfo is a SEQUENCE");
     let (sequence_len, sequence_length_octets) = der_len(tst, 1);
     let body_start = 1 + sequence_length_octets;
-    assert_eq!(body_start + sequence_len, tst.len());
+    assert_eq!(
+        body_start + sequence_len,
+        tst.len(),
+        "the SEQUENCE length must span the whole TSTInfo"
+    );
 
     let start = tst
         .windows(2)
         .rposition(|window| window[0] == 0xa0 && window[1] == 0x82)
         .expect("the fixture TSTInfo carries a tsa name");
     let (tsa_len, tsa_length_octets) = der_len(tst, start + 1);
-    assert_eq!(start + 1 + tsa_length_octets + tsa_len, tst.len());
+    assert_eq!(
+        start + 1 + tsa_length_octets + tsa_len,
+        tst.len(),
+        "the tsa field must be the last one in the TSTInfo"
+    );
 
     let mut body = tst[body_start..start].to_vec();
     let mut out = vec![0x30];
@@ -396,7 +408,7 @@ fn remove_tsa(tst: &mut Vec<u8>) {
     *tst = out;
 }
 
-/// Re-encode `token` with its TSTInfo replaced by `transform` of the old one.
+/// Re-encode `token` with its `TSTInfo` replaced by `transform` of the old one.
 ///
 /// The CMS signature is left stale on purpose: a case that must be caught by
 /// the signed-attribute binding would otherwise be caught by the signature.
@@ -426,7 +438,7 @@ fn rewrap_econtent(token: &[u8], transform: impl FnOnce(&[u8]) -> Vec<u8>) -> Ve
     content_info.to_der().expect("token re-encodes")
 }
 
-/// The TSTInfo DER a token carries.
+/// The `TSTInfo` DER a token carries.
 fn tst_info(token: &[u8]) -> Vec<u8> {
     let content_info = ContentInfo::from_der(token).expect("fixture token parses");
     let signed_data = SignedData::from_der(
@@ -720,11 +732,11 @@ fn a_later_candidate_root_still_verifies() {
 }
 
 /// Mint a throwaway TSA (self-signed P-256 CA plus a P-256 leaf whose extended
-/// key usage is `eku`), wrap the fixture's TSTInfo in a CMS signed by it and
+/// key usage is `eku`), wrap the fixture's `TSTInfo` in a CMS signed by it and
 /// return the token together with the CA certificate path.
 ///
 /// The token carries its own CA certificate. Nothing about it chains to
-/// FreeTSA.
+/// `FreeTSA`.
 fn throwaway_tsa_token(dir: &Path, eku: &str) -> (Vec<u8>, PathBuf) {
     throwaway_tsa_token_with(dir, eku, "sha256", "named_curve")
 }
@@ -735,12 +747,12 @@ fn throwaway_tsa_token_signed_with(dir: &Path, eku: &str, digest: &str) -> (Vec<
 }
 
 /// The same, with the key's curve written as `enc` (`named_curve` or the
-/// `explicit` domain parameters LibreSSL writes by default).
+/// `explicit` domain parameters `LibreSSL` writes by default).
 fn throwaway_tsa_token_with(dir: &Path, eku: &str, digest: &str, enc: &str) -> (Vec<u8>, PathBuf) {
-    throwaway_tsa_token_under(dir, eku, digest, enc, None, false)
+    throwaway_tsa_token_under(dir, eku, digest, enc, None, Chain::Direct)
 }
 
-/// The same, with the TSTInfo genTime written as `stamp` (`YYYYMMDDhhmmssZ`)
+/// The same, with the `TSTInfo` genTime written as `stamp` (`YYYYMMDDhhmmssZ`)
 /// instead of now.
 ///
 /// The CA is minted with two days of validity, so a date far outside that
@@ -752,14 +764,14 @@ fn throwaway_tsa_token_stamped_at(dir: &Path, stamp: &str) -> (Vec<u8>, PathBuf)
         "sha256",
         "named_curve",
         Some(stamp),
-        false,
+        Chain::Direct,
     )
 }
 
 /// A token whose signer hangs off an intermediate CA that carries no extended
 /// key usage at all, with a critical `timeStamping` signer.
 ///
-/// This is the shape of the DFN, Belgium and CESnet chains. RFC 5280 makes a
+/// This is the shape of the DFN, Belgium and `CESnet` chains. RFC 5280 makes a
 /// CA's EKU a restriction only when it is present, so the path must verify.
 fn throwaway_chain_token(dir: &Path) -> (Vec<u8>, PathBuf) {
     throwaway_tsa_token_under(
@@ -768,17 +780,30 @@ fn throwaway_chain_token(dir: &Path) -> (Vec<u8>, PathBuf) {
         "sha256",
         "named_curve",
         None,
-        true,
+        Chain::Intermediate,
     )
 }
 
+/// How the throwaway signer hangs off its CA.
+#[derive(Clone, Copy)]
+enum Chain {
+    /// The CA signs the leaf directly.
+    Direct,
+    /// An intermediate CA signs the leaf; the CA signs that intermediate.
+    Intermediate,
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario reads better in one test"
+)]
 fn throwaway_tsa_token_under(
     dir: &Path,
     eku: &str,
     digest: &str,
     enc: &str,
     stamp: Option<&str>,
-    intermediate: bool,
+    chain: Chain,
 ) -> (Vec<u8>, PathBuf) {
     let ca_key = dir.join("tsa-ca-key.pem");
     let ca_pem = dir.join("tsa-ca.pem");
@@ -830,7 +855,7 @@ fn throwaway_tsa_token_under(
         "v3_ca".as_ref(),
     ]);
 
-    if intermediate {
+    if matches!(chain, Chain::Intermediate) {
         openssl(&[
             "req".as_ref(),
             "-new".as_ref(),
@@ -894,7 +919,9 @@ fn throwaway_tsa_token_under(
     let mut extensions =
         String::from("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n");
     if !eku.is_empty() {
-        extensions.push_str(&format!("extendedKeyUsage={eku}\n"));
+        extensions.push_str("extendedKeyUsage=");
+        extensions.push_str(eku);
+        extensions.push('\n');
     }
     std::fs::write(&leaf_ext, extensions).expect("write leaf extensions");
     // LibreSSL's `-CAcreateserial` writes its serial into the shared temp
@@ -904,7 +931,7 @@ fn throwaway_tsa_token_under(
     // serial alone.
     let serial_file = dir.join("tsa-leaf.srl");
     std::fs::write(&serial_file, "0B\n").expect("write serial");
-    let (issuer_pem, issuer_key) = if intermediate {
+    let (issuer_pem, issuer_key) = if matches!(chain, Chain::Intermediate) {
         (&int_pem, &int_key)
     } else {
         (&ca_pem, &ca_key)
@@ -946,24 +973,31 @@ fn throwaway_tsa_token_under(
     let now = Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .datetime();
-    let stamp = stamp.map(str::to_owned).unwrap_or_else(|| {
-        format!(
-            "{:04}{:02}{:02}{:02}{:02}{:02}Z",
-            now.year(),
-            u8::try_from(now.month()).expect("month fits"),
-            u8::try_from(now.day()).expect("day fits"),
-            u8::try_from(now.hour()).expect("hour fits"),
-            u8::try_from(now.minute()).expect("minute fits"),
-            u8::try_from(now.second()).expect("second fits"),
-        )
-    });
+    let stamp = stamp.map_or_else(
+        || {
+            format!(
+                "{:04}{:02}{:02}{:02}{:02}{:02}Z",
+                now.year(),
+                u8::try_from(now.month()).expect("month fits"),
+                u8::try_from(now.day()).expect("day fits"),
+                u8::try_from(now.hour()).expect("hour fits"),
+                u8::try_from(now.minute()).expect("minute fits"),
+                u8::try_from(now.second()).expect("second fits"),
+            )
+        },
+        str::to_owned,
+    );
     let gen_time_start = find(&tst, &[0x18, 0x0f]) + 2;
     assert_eq!(stamp.len(), 15, "a stamp is YYYYMMDDhhmmssZ");
     tst[gen_time_start..gen_time_start + stamp.len()].copy_from_slice(stamp.as_bytes());
     let tst_path = dir.join("tst-info.der");
     std::fs::write(&tst_path, &tst).expect("write TSTInfo");
     let response = dir.join("throwaway-token.der");
-    let chain = if intermediate { &int_pem } else { &ca_pem };
+    let signer_chain = if matches!(chain, Chain::Intermediate) {
+        &int_pem
+    } else {
+        &ca_pem
+    };
     openssl(&[
         "cms".as_ref(),
         "-sign".as_ref(),
@@ -976,7 +1010,7 @@ fn throwaway_tsa_token_under(
         "-inkey".as_ref(),
         leaf_key.as_os_str(),
         "-certfile".as_ref(),
-        chain.as_os_str(),
+        signer_chain.as_os_str(),
         "-md".as_ref(),
         digest.as_ref(),
         "-cades".as_ref(),
@@ -1001,7 +1035,7 @@ fn token_cannot_supply_its_own_anchor() {
         alg: Alg::Sha256,
         policy: None,
         nonce: NONCE.to_vec(),
-        token: token.clone(),
+        token,
     };
 
     // The FreeTSA root is pinned and the token brings a self-signed CA.
@@ -1101,7 +1135,7 @@ fn a_signer_without_eku_is_untrusted() {
     // EKU there is nothing proving the certificate is a TSA and nothing else.
     let dir = scratch();
     let (token, ca_pem) =
-        throwaway_tsa_token_under(dir.path(), "", "sha256", "named_curve", None, false);
+        throwaway_tsa_token_under(dir.path(), "", "sha256", "named_curve", None, Chain::Direct);
     let anchors = AnchorStore::load(&[(ID.to_owned(), ca_pem)]).expect("throwaway CA loads");
     let record = TokenRecord {
         id: ID.to_owned(),
@@ -1142,7 +1176,7 @@ fn dual_purpose_or_non_critical_eku_is_untrusted() {
     }
 }
 
-/// Re-encode `token` with a TSTInfo that carries no policy.
+/// Re-encode `token` with a `TSTInfo` that carries no policy.
 ///
 /// The CMS signature is left stale on purpose: the verdict under test comes
 /// before the signature is looked at.
@@ -1204,7 +1238,7 @@ fn anchor_bundle_keeps_root_then_intermediates() {
     let anchors = AnchorStore::load(&[(ID.to_owned(), path)]).expect("two certificates load");
     let anchor = anchors.anchor(ID).expect("the id is pinned");
 
-    assert!(anchor.intermediates.len() == 1);
+    assert_eq!(anchor.intermediates.len(), 1);
     assert_eq!(
         anchor.roots[0].as_bytes(),
         sigstore_types::DerCertificate::from_pem(ROOT_PEM)

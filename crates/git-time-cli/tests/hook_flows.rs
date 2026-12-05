@@ -9,7 +9,7 @@
 //! throwaway CA made for the test — no fixture is trusted that was not issued
 //! for the run.
 //!
-//! The certificates are built for the older `openssl` a run may meet (LibreSSL,
+//! The certificates are built for the older `openssl` a run may meet (`LibreSSL`,
 //! OpenSSL 1.1.1) as well as a current one: `-sha256` and a named curve, because
 //! their defaults (SHA-1 signatures, explicit EC parameters) are outside what
 //! `webpki` verifies, a per-CA serial file because `-CAcreateserial` writes into
@@ -59,14 +59,17 @@ fn insulate() {
     ONCE.call_once(|| {
         // SAFETY: the only writer of these variables in the binary, run before
         // anything spawns git or gpg.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-            std::env::remove_var("GIT_DIR");
-            std::env::remove_var("GIT_WORK_TREE");
-            std::env::remove_var("GIT_INDEX_FILE");
-            std::env::remove_var("GIT_TIME_SKIP");
-        }
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns a child.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_DIR") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_WORK_TREE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_INDEX_FILE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_TIME_SKIP") };
     });
 }
 
@@ -111,6 +114,7 @@ fn git_output_env(dir: &Path, args: &[&str], input: &[u8], env: &[(&str, &str)])
 /// Show what a seal recorded when it went wrong: the hook line alone says
 /// nothing about *why* an authority failed, while the reasons are trailers on
 /// the commit — which no assertion ever prints.
+#[expect(clippy::print_stderr, reason = "diagnostic for a live/networked test")]
 fn note_failure(dir: &Path, args: &[&str], output: &Output) {
     let evidence = evidence(dir);
     if output.status.success() && !evidence.contains("X-RFC3161-Fail") {
@@ -127,7 +131,7 @@ fn note_failure(dir: &Path, args: &[&str], output: &Output) {
     );
 }
 
-/// The `openssl` the fixtures were built with, once per run: a LibreSSL and an
+/// The `openssl` the fixtures were built with, once per run: a `LibreSSL` and an
 /// OpenSSL differ in the very defaults that decide whether a token verifies.
 fn openssl_identity() -> String {
     static IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -370,7 +374,7 @@ fn pstr(path: &Path) -> String {
 
 /// A per-authority serial file for `openssl x509 -CAserial`.
 ///
-/// LibreSSL's `-CAcreateserial` ignores the CA's directory and writes a bare
+/// `LibreSSL`'s `-CAcreateserial` ignores the CA's directory and writes a bare
 /// `.srl` into the shared temp directory, so parallel fixtures race on one file
 /// and occasionally read it half-written. Owning the path keeps them apart.
 fn serial(ca: &Path) -> String {
@@ -744,7 +748,7 @@ struct Snapshot {
 
 /// Quote a path for `sh`.
 fn quote(path: &str) -> String {
-    format!("'{}'", path.replace('\'', r#"'\''"#))
+    format!("'{}'", path.replace('\'', r"'\''"))
 }
 
 /// Assert that a case left the repository exactly as it should: one block on
@@ -1157,7 +1161,7 @@ fn a_merge_commit_is_sealed_with_both_parents() {
     assert_eq!(again.tree, prepared.tree, "the merge is deterministic");
     assert_eq!(again.parents, prepared.parents);
     // The merge's author is the wall clock, so only its shape is pinned.
-    let expected = shape(prepared.tree.clone(), prepared.parents.clone());
+    let expected = shape(prepared.tree.clone(), prepared.parents);
 
     let output = git_output(
         repo.path(),
@@ -1190,7 +1194,8 @@ fn shape_of(repo: &Repo, feature_tip: &str, main_tip: &str) -> Snapshot {
     let prepared = repo.snapshot("HEAD");
     assert_eq!(
         prepared.parents,
-        vec![main_tip.to_owned(), feature_tip.to_owned()]
+        vec![main_tip.to_owned(), feature_tip.to_owned()],
+        "the merge keeps both of its parents"
     );
     assert_eq!(
         text(&output.stderr).trim(),
@@ -1271,7 +1276,7 @@ fn a_drop_survives_a_squash_merge_and_lands_on_its_commit() {
     assert!(repo.fsck().status.success());
 }
 
-/// A throwaway OpenPGP key, generated once per test binary.
+/// A throwaway `OpenPGP` key, generated once per test binary.
 fn signing_key() -> &'static str {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(|| {
@@ -1971,8 +1976,7 @@ fn seal_range_skips_a_dropped_commit_unless_forced() {
 /// Whether `time-dropped` still names `oid`.
 fn run_status_dropped(repo: &Repo, oid: &str) -> bool {
     std::fs::read_to_string(repo.path().join(".git/time-dropped"))
-        .map(|text| text.lines().any(|line| line.trim() == oid))
-        .unwrap_or(false)
+        .is_ok_and(|text| text.lines().any(|line| line.trim() == oid))
 }
 
 #[test]
@@ -2141,7 +2145,7 @@ fn seal_range_walks_a_merge_topologically() {
     let run = run_time(repo.path(), &["seal", "--range", &range], &[]);
     assert!(run.status.success(), "{}", text(&run.stderr));
     let lines: Vec<String> = text(&run.stdout).lines().map(str::to_owned).collect();
-    assert_eq!(lines.len(), 4, "{:?}", lines);
+    assert_eq!(lines.len(), 4, "{lines:?}");
 
     let sealed: Vec<String> = lines
         .iter()
@@ -2169,7 +2173,7 @@ fn seal_range_walks_a_merge_topologically() {
     let sealed_merge = &sealed[2];
     assert_eq!(
         repo.snapshot(sealed_merge).parents,
-        vec![main_tip, feature_oid.clone()]
+        vec![main_tip, feature_oid]
     );
     assert_eq!(repo.snapshot(&sealed[3]).parents, vec![merge_oid.clone()]);
     assert_eq!(
@@ -2565,7 +2569,7 @@ fn seal_range_walks_oldest_first_and_seals_each_commit() {
     let run = run_time(repo.path(), &["seal", "--range", range], &[]);
     assert!(run.status.success(), "{}", text(&run.stderr));
     let lines: Vec<String> = text(&run.stdout).lines().map(str::to_owned).collect();
-    assert_eq!(lines.len(), 3, "{:?}", lines);
+    assert_eq!(lines.len(), 3, "{lines:?}");
 
     // Each line names the object that now carries the evidence.
     let sealed: Vec<String> = lines
@@ -2814,5 +2818,11 @@ fn the_evidence_names_the_imprint_and_the_issuer() {
 
 /// Lower-case hex of a digest.
 fn hex(digest: &[u8]) -> String {
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
 }

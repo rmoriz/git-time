@@ -24,6 +24,10 @@ use serde_json::{Value, json};
 use crate::cmd::{Exit, open, short, targets};
 
 /// Run `git time log`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "main.rs, which is not in this change, owns the call and passes the parsed arguments"
+)]
 pub fn run(
     directory: Option<std::path::PathBuf>,
     range: Option<String>,
@@ -110,7 +114,7 @@ fn entry_json(evidence: &CommitEvidence) -> Value {
     json!({
         "oid": evidence.oid,
         "verdict": evidence.verdict.as_str(),
-        "imprint": evidence.imprint.as_ref().map(|imprint| imprint.to_trailer_value()),
+        "imprint": evidence.imprint.as_ref().map(git_time_core::imprint::Digest::to_trailer_value),
         "object": evidence.object_field,
         "signature": evidence.signature.as_str(),
         "per_tsa": evidence

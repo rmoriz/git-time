@@ -27,11 +27,10 @@ const MESSAGE: &str = "subject\n";
 fn insulate() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        // SAFETY: this is the only writer of these two variables in the binary.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-        }
+        // SAFETY: this is the only writer of these variables in the binary.
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns a child.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
     });
 }
 

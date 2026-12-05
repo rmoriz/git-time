@@ -122,6 +122,10 @@ pub async fn run(directory: Option<PathBuf>, command: Command) -> Exit {
 /// A first pin nothing could be checked against is marked (`time.tsa.<id>.tofu`)
 /// until [`confirm`] records that a person compared it. A re-fetch of the same
 /// root leaves the mark, because stability is not confirmation.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the to-fetch, compare, report and write steps are one flow over a single bundle"
+)]
 async fn fetch(
     repo: &Repo,
     url: &str,

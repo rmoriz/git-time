@@ -33,6 +33,8 @@
 //! rotated or moved, or a leaf that has since expired, does not make the script
 //! fail a seal that was sound when it was made.
 
+use std::fmt::Write as _;
+
 use git_time_core::object::PreImage;
 use git_time_core::policy::Policy;
 use git_time_core::store;
@@ -57,7 +59,7 @@ pub(crate) struct Require {
 
 impl Require {
     /// The active gates, in evaluation order.
-    fn names(&self) -> Vec<&'static str> {
+    fn names(self) -> Vec<&'static str> {
         let mut names = Vec::new();
         if self.sealed {
             names.push(SEALED_GATE);
@@ -69,7 +71,7 @@ impl Require {
     }
 
     /// The active gates `evidence` does not pass.
-    fn failing(&self, evidence: &CommitEvidence) -> Vec<&'static str> {
+    fn failing(self, evidence: &CommitEvidence) -> Vec<&'static str> {
         let mut failing = Vec::new();
         if self.sealed && evidence.verdict == Verdict::Unsealed {
             failing.push(SEALED_GATE);
@@ -88,6 +90,10 @@ const SEALED_GATE: &str = "require-sealed";
 const SIGNED_GATE: &str = "require-signed";
 
 /// Run `git time verify`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "main.rs, which is not in this change, owns the call and passes the parsed arguments"
+)]
 pub fn run(
     directory: Option<std::path::PathBuf>,
     range: Option<String>,
@@ -134,7 +140,7 @@ pub fn run(
         signed: require_signed,
     };
     if openssl_output {
-        return print_openssl(&repo, &policy, &oids, &require);
+        return print_openssl(&repo, &policy, &oids, require);
     }
     let required = policy.required;
     let mut failed = false;
@@ -148,7 +154,7 @@ pub fn run(
         let mut errors = Vec::new();
         super::stream::ordered(&oids, work, |index, outcome| match outcome {
             Ok(found) => {
-                if !passes(&found, &require) {
+                if !passes(&found, require) {
                     failed = true;
                 }
                 evidence.push(found);
@@ -158,7 +164,7 @@ pub fn run(
                 errors.push((oids[index].clone(), error));
             }
         });
-        print_json(&evidence, &errors, &require, required);
+        print_json(&evidence, &errors, require, required);
     } else {
         // Records follow one another without a gap, so a run reads as one
         // block; a committed record appears as soon as it is judged, in walk
@@ -168,10 +174,10 @@ pub fn run(
             wrote = true;
             match outcome {
                 Ok(found) => {
-                    if !passes(&found, &require) {
+                    if !passes(&found, require) {
                         failed = true;
                     }
-                    print_human(&found, &require, required);
+                    print_human(&found, require, required);
                 }
                 Err(error) => {
                     failed = true;
@@ -193,7 +199,7 @@ pub fn run(
 }
 
 /// Whether `evidence` is a PASS: the verdict passes and every active gate does.
-fn passes(evidence: &CommitEvidence, require: &Require) -> bool {
+fn passes(evidence: &CommitEvidence, require: Require) -> bool {
     evidence.verdict.is_pass() && require.failing(evidence).is_empty()
 }
 
@@ -215,11 +221,16 @@ fn passes(evidence: &CommitEvidence, require: &Require) -> bool {
 /// named but not re-checked, because checking it would mean re-implementing
 /// `verify`. A generation problem (a commit that cannot be read) does not fail
 /// the generator: the script says so and exits non-zero when it runs.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the script is emitted in the order it must run; splitting it would separate a \
+              block from the shell state it depends on"
+)]
 fn print_openssl(
     repo: &git_time_core::repo::Repo,
     policy: &Policy,
     oids: &[String],
-    require: &Require,
+    require: Require,
 ) -> Exit {
     let mut script = String::from(OPENSSL_HEADER);
     script.push_str(OPENSSL_BODY);
@@ -228,13 +239,15 @@ fn print_openssl(
         let evidence = match commit(repo, policy.anchors(), oid, policy) {
             Ok(evidence) => evidence,
             Err(error) => {
-                script.push_str(&format!(
+                writeln!(
+                    script,
                     "\n# ---- commit {short} — unreadable ----\n\
                      commits=$((commits+1))\n\
                      printf 'SKIP {short} unreadable: {}\\n'\n\
-                     skipped=$((skipped+1))\n",
+                     skipped=$((skipped+1))",
                     error.to_string().replace('\'', "'\\''"),
-                ));
+                )
+                .expect("writing to a String cannot fail");
                 continue;
             }
         };
@@ -248,14 +261,16 @@ fn print_openssl(
         else {
             let mut reason = evidence.verdict.as_str().to_owned();
             if !gates.is_empty() {
-                reason.push_str(&format!(" ({})", gates.join(", ")));
+                write!(reason, " ({})", gates.join(", ")).expect("writing to a String cannot fail");
             }
-            script.push_str(&format!(
+            writeln!(
+                script,
                 "\n# ---- commit {short} — no token ----\n\
                  commits=$((commits+1))\n\
                  printf 'SKIP {short} {reason}\\n'\n\
-                 skipped=$((skipped+1))\n"
-            ));
+                 skipped=$((skipped+1))"
+            )
+            .expect("writing to a String cannot fail");
             if !gates.is_empty() {
                 script.push_str("gated=$((gated+1))\n");
             }
@@ -264,24 +279,28 @@ fn print_openssl(
 
         let imprint = imprint.to_trailer_value();
         let (alg, hex) = imprint.split_once(':').unwrap_or((imprint.as_str(), ""));
-        script.push_str(&format!(
+        writeln!(
+            script,
             "\n# ---- commit {short} ({oid}) ----\n\
              short='{short}'\n\
              alg='{alg}'\n\
              imprint='{hex}'\n\
-             commits=$((commits+1))\n"
-        ));
+             commits=$((commits+1))"
+        )
+        .expect("writing to a String cannot fail");
         if !gates.is_empty() {
             // The gate was decided at generation time. The script still
             // verifies every token, and the summary counts the commit as a
             // failure, so a gate cannot quietly become a PASS.
-            script.push_str(&format!(
+            writeln!(
+                script,
                 "# gate not re-checked by this script: {}\n\
                  gated=$((gated+1))\n\
-                 printf 'NOTE {short} {}\\n'\n",
+                 printf 'NOTE {short} {}\\n'",
                 gates.join(", "),
                 gates.join(", "),
-            ));
+            )
+            .expect("writing to a String cannot fail");
         }
         script.push_str(&render_pre(&pre_image));
         script.push_str(OPENSSL_COMMIT);
@@ -292,11 +311,13 @@ fn print_openssl(
                 .find(|tsa| &tsa.id == id)
                 .map(|tsa| quote(&tsa.anchor.to_string_lossy()))
                 .unwrap_or_default();
-            script.push_str(&format!(
-                "\n# token {}: {id}\nid='{}'\nfallback='{configured}'\n",
+            writeln!(
+                script,
+                "\n# token {}: {id}\nid='{}'\nfallback='{configured}'",
                 index + 1,
                 quote(id),
-            ));
+            )
+            .expect("writing to a String cannot fail");
             quote_heredoc(&mut script, "token", &base64_lines(der));
             // The roots the token was judged against, and nothing else: the
             // bundle on this machine may have rotated since, and a path here
@@ -309,11 +330,13 @@ fn print_openssl(
                 AnchorPem::NamedAbsent(fingerprints) => (&[][..], fingerprints.join(",")),
             };
             quote_heredoc(&mut script, "anchor", &base64_lines(embedded));
-            script.push_str(&format!("named_absent='{}'\n", quote(&absent)));
+            writeln!(script, "named_absent='{}'", quote(&absent))
+                .expect("writing to a String cannot fail");
             // Whole seconds only, and only when the token names a genTime: the
             // chain has to be judged at the token's own time.
-            match gen_time(der).map(|gen_time| gen_time.as_second()) {
-                Some(second) => script.push_str(&format!("attime_value='{second}'\n")),
+            match gen_time(der).map(jiff::Timestamp::as_second) {
+                Some(second) => writeln!(script, "attime_value='{second}'")
+                    .expect("writing to a String cannot fail"),
                 None => script.push_str("attime_value=''\n"),
             }
             script.push_str(OPENSSL_TOKEN);
@@ -490,9 +513,11 @@ fn heredoc(script: &mut String, name: &str, body: &str, suffix: &str) {
         counter += 1;
         delimiter = format!("{name}_{counter}");
     }
-    script.push_str(&format!(
-        "cat > \"$scratch/{name}{suffix}\" <<'{delimiter}'\n{body}{delimiter}\n"
-    ));
+    writeln!(
+        script,
+        "cat > \"$scratch/{name}{suffix}\" <<'{delimiter}'\n{body}{delimiter}"
+    )
+    .expect("writing to a String cannot fail");
 }
 
 /// A base64 heredoc, into `$scratch/<name>.b64`.
@@ -509,7 +534,7 @@ fn quote(text: &str) -> String {
 ///
 /// The gate caveat is here rather than in a commit block because it holds for
 /// the whole run.
-const OPENSSL_HEADER: &str = r##"#!/bin/sh
+const OPENSSL_HEADER: &str = r#"#!/bin/sh
 # Independent re-verification of one sealed commit with openssl alone.
 #
 # Generated by `git time verify --openssl`. Nothing here reads the repository:
@@ -570,11 +595,11 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-"##;
+"#;
 
 /// The counters, the `-purpose` probe and the `-attime` probe, before any
 /// commit block.
-const OPENSSL_BODY: &str = r##"
+const OPENSSL_BODY: &str = r#"
 commits=0
 tokens=0
 passed=0
@@ -603,13 +628,13 @@ if ! openssl ts -verify -attime 1 2>&1 | grep -q '^usage:'; then
 else
     printf 'NOTE %s %s: this openssl has no -attime, validity is judged at run time\n' "$openssl_version" -attime
 fi
-"##;
+"#;
 
 /// One token's inline block: decode, resolve its anchor and ask openssl.
 ///
 /// `$short`, `$id`, `$fallback` and `$attime_value` are set by the generated
 /// lines above it; the anchor is embedded per token as `anchor.b64`.
-const OPENSSL_TOKEN: &str = r##"
+const OPENSSL_TOKEN: &str = r#"
 tokens=$((tokens+1))
 if ! openssl base64 -d -in "$scratch/token.b64" -out "$scratch/token.der" 2> "$scratch/err"; then
     printf 'FAIL %s %s: the token does not decode\n' "$short" "$id"
@@ -666,11 +691,11 @@ else
         fi
     fi
 fi
-"##;
+"#;
 
 /// The imprint check of one commit block. `$short`, `$alg` and `$imprint` are
 /// set by the generated lines above it.
-const OPENSSL_COMMIT: &str = r##"
+const OPENSSL_COMMIT: &str = r#"
 if ! openssl dgst "-$alg" -r < "$scratch/pre" > "$scratch/hash" 2> "$scratch/err"; then
     printf 'FAIL %s imprint: the pre-image cannot be hashed\n' "$short"
     failed=$((failed+1))
@@ -681,10 +706,10 @@ else
         failed=$((failed+1))
     fi
 fi
-"##;
+"#;
 
 /// The summary and the exit status.
-const OPENSSL_SUMMARY: &str = r##"
+const OPENSSL_SUMMARY: &str = r#"
 printf '\n%d commit(s), %d token(s): %d passed, %d failed, %d skipped, %d gate(s) not re-checked\n' \
     "$commits" "$tokens" "$passed" "$failed" "$skipped" "$gated"
 if [ "$failed" -ne 0 ] || [ "$gated" -ne 0 ]; then
@@ -692,7 +717,7 @@ if [ "$failed" -ne 0 ] || [ "$gated" -ne 0 ]; then
     exit 1
 fi
 printf 'OK\n'
-"##;
+"#;
 
 /// Why a failing gate failed, for the human reader.
 fn gate_reason(gate: &str) -> &'static str {
@@ -704,7 +729,7 @@ fn gate_reason(gate: &str) -> &'static str {
 }
 
 /// Print one commit's line and, for a failure, its reasons.
-fn print_human(evidence: &CommitEvidence, require: &Require, required: usize) {
+fn print_human(evidence: &CommitEvidence, require: Require, required: usize) {
     let pass = passes(evidence, require);
     let mut marks: Vec<String> = Vec::new();
     if evidence.dropped {
@@ -791,7 +816,7 @@ fn print_human(evidence: &CommitEvidence, require: &Require, required: usize) {
 fn print_json(
     evidence: &[CommitEvidence],
     errors: &[(String, String)],
-    require: &Require,
+    require: Require,
     required: usize,
 ) {
     let gates = require.names();
@@ -825,14 +850,14 @@ fn print_json(
 /// One commit as the JSON object the schema promises.
 fn commit_json(
     evidence: &CommitEvidence,
-    require: &Require,
+    require: Require,
     required: usize,
     gates: &[&str],
 ) -> Value {
     json!({
         "oid": evidence.oid,
         "verdict": evidence.verdict.as_str(),
-        "imprint": evidence.imprint.as_ref().map(|imprint| imprint.to_trailer_value()),
+        "imprint": evidence.imprint.as_ref().map(git_time_core::imprint::Digest::to_trailer_value),
         "object": evidence.object_field,
         "signature": evidence.signature.as_str(),
         "per_tsa": evidence

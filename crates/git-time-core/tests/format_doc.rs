@@ -50,12 +50,12 @@ fn the_excerpt_agrees_with_the_fixture() {
             Some((head, _)) => (head, true),
             None => (line, false),
         };
-        let held = if shortened {
-            object.lines().any(|held| held.starts_with(head))
+        let present = if shortened {
+            object.lines().any(|line| line.starts_with(head))
         } else {
-            object.lines().any(|held| held == head)
+            object.lines().any(|line| line == head)
         };
-        assert!(held, "the excerpt line {line:?} is not in the fixture");
+        assert!(present, "the excerpt line {line:?} is not in the fixture");
     }
 }
 

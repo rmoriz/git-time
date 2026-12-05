@@ -283,7 +283,7 @@ pub fn commit(
         }
         Block::Present(block) => {
             evidence.imprint = Some(block.imprint.clone());
-            evidence.object_field = block.object.clone();
+            evidence.object_field.clone_from(&block.object);
             judge_tokens(&mut evidence, &block, &pre.bytes, anchors, policy, &object);
         }
     }
@@ -309,6 +309,13 @@ pub fn commit(
 }
 
 /// Count and judge the block's tokens, and set the evidence's verdict.
+// One pass over the block keeps the count (`valid`, `untrusted`), the per-id
+// summary and the verdict consistent; splitting it would let a caller see a
+// verdict that disagrees with the records beside it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass keeps the token counts, per-id summary and verdict consistent"
+)]
 fn judge_tokens(
     evidence: &mut CommitEvidence,
     block: &TrailerBlock,

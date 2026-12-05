@@ -1,6 +1,11 @@
 //! Composition is the exact inverse of parsing, and pre-images strip the
 //! timestamp trailer plus every signature.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "test fixtures use fixed-width literals"
+)]
+
 use git_time_core::object::{CommitObject, ParseError, PreImage};
 use proptest::prelude::*;
 
@@ -566,7 +571,7 @@ proptest! {
     fn parse_round_trips_any_composed_object(commit in commit_object()) {
         let bytes = commit.compose();
         let parsed = CommitObject::parse(&bytes);
-        prop_assert_eq!(parsed, Ok(commit.clone()));
+        prop_assert_eq!(parsed, Ok(commit));
     }
 
     #[test]
@@ -615,7 +620,7 @@ proptest! {
         };
 
         let parsed = CommitObject::parse(&sealed).expect("sealed object parses");
-        prop_assert_eq!(parsed.without_signature().compose(), sealed_unsigned.clone());
+        prop_assert_eq!(&parsed.without_signature().compose(), &sealed_unsigned);
 
         let pre_image = parsed.pre_image(PREFIX);
         prop_assert_eq!(&pre_image.bytes, &unsigned);

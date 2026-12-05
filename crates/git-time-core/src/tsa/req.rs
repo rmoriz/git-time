@@ -22,7 +22,10 @@
 use der::Tag;
 // `RngCore` is a deprecated alias for `Rng` in `rand_core` 0.10; the
 // controller-facing name is kept so callers and the brief agree.
-#[allow(deprecated)]
+#[expect(
+    deprecated,
+    reason = "rand_core 0.10 renamed RngCore to Rng; callers and the brief still name RngCore"
+)]
 use rand_core::RngCore;
 
 use crate::imprint::{Alg, Digest};
@@ -69,7 +72,10 @@ impl StampRequest {
     ///
     /// [`TsaError::InvalidImprint`] when `imprint.bytes` is not
     /// [`Alg::digest_len`] long, so a mistagged digest cannot be sent.
-    #[allow(deprecated)]
+    #[expect(
+        deprecated,
+        reason = "rand_core 0.10 renamed RngCore to Rng; callers and the brief still name RngCore"
+    )]
     pub fn new(imprint: Digest, rng: &mut impl RngCore) -> Result<Self, TsaError> {
         let expected = imprint.alg.digest_len();
         if imprint.bytes.len() != expected {
@@ -153,15 +159,20 @@ fn tlv(tag: Tag, content: &[u8]) -> Vec<u8> {
 /// emits. `der` 0.8 stopped converting `Tag` to `u8`; a tag above 30 would need
 /// a second octet and does not occur here.
 fn tag_byte(tag: Tag) -> u8 {
-    debug_assert!(tag.number().value() < 31);
-    (tag.class() as u8) | (u8::from(tag.is_constructed()) << 5) | (tag.number().value() as u8)
+    debug_assert!(
+        tag.number().value() < 31,
+        "a tag above 30 needs a second identifier octet"
+    );
+    tag.class().bits()
+        | (u8::from(tag.is_constructed()) << 5)
+        | u8::try_from(tag.number().value()).expect("a low tag number fits in u8")
 }
 
 /// A DER definite length: short form below 128, else long form with the smallest
 /// number of length octets.
 fn write_length(length: usize, out: &mut Vec<u8>) {
     if length < 0x80 {
-        out.push(length as u8);
+        out.push(u8::try_from(length).expect("short-form length is below 128"));
         return;
     }
     let bytes = length.to_be_bytes();
@@ -170,7 +181,7 @@ fn write_length(length: usize, out: &mut Vec<u8>) {
         .position(|byte| *byte != 0)
         .unwrap_or(bytes.len() - 1);
     let significant = &bytes[first..];
-    out.push(0x80 | significant.len() as u8);
+    out.push(0x80 | u8::try_from(significant.len()).expect("at most eight length octets"));
     out.extend_from_slice(significant);
 }
 
@@ -224,7 +235,7 @@ fn base128(mut value: u64, out: &mut Vec<u8>) {
     let mut first = groups.len();
     loop {
         first -= 1;
-        groups[first] = (value & 0x7f) as u8;
+        groups[first] = u8::try_from(value & 0x7f).expect("masked to seven bits");
         value >>= 7;
         if value == 0 {
             break;

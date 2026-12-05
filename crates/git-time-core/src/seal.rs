@@ -165,6 +165,13 @@ pub enum SealError {
 /// when re-signing fails, when the rewrite does not reproduce the pre-image, when
 /// the ref is at a different object after the seal, or when no configured
 /// authority has an anchor.
+// Split would hide the order that makes the seal sound: build the block, prove
+// the pre-image, write the object, then move the ref. Every step depends on the
+// one above it, and the CAS is the last thing that may happen.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the seal is one ordered transaction: build, prove the pre-image, write, CAS"
+)]
 pub async fn seal(
     repo: &Repo,
     policy: &Policy,
@@ -234,8 +241,7 @@ pub async fn seal(
     for source in &usable {
         let (alg, tsa_policy) = policy
             .tsa(source.id())
-            .map(|tsa| (tsa.alg, tsa.policy.clone()))
-            .unwrap_or((Alg::Sha256, None));
+            .map_or((Alg::Sha256, None), |tsa| (tsa.alg, tsa.policy.clone()));
         let request = StampRequest::new(
             Digest {
                 alg,

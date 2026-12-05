@@ -56,6 +56,7 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -237,6 +238,14 @@ impl Policy {
     /// key's vocabulary, a TSA without url or anchor, or a malformed policy OID.
     /// An anchor bundle that does not load is *not* an error: it is recorded in
     /// [`Policy::anchor_failures`] and only that authority is left unpinned.
+    // One linear pass over the keys, in the order they are documented. Splitting
+    // it would spread the "unknown value is an error, never a fallback" defaulting
+    // across helpers and make the load order, which the anchor warnings depend on,
+    // invisible.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one linear, documented read of `time.*`; splitting would scatter the fail-closed defaulting"
+    )]
     pub fn load(repo: &Repo) -> Result<Self, ConfigError> {
         let mut policy = Self::default();
 
@@ -339,19 +348,29 @@ impl Policy {
                 .collect();
             let mut list = shown.join(", ");
             if insecure.len() > shown.len() {
-                list.push_str(&format!(", and {} more", insecure.len() - shown.len()));
+                write!(list, ", and {} more", insecure.len() - shown.len())
+                    .expect("writing to a String cannot fail");
             }
-            eprintln!(
-                "rfc3161: warning: {} {} plain http ({}); integrity is still verified, \
-                 transport is not",
-                insecure.len(),
-                if insecure.len() == 1 {
-                    "authority uses"
-                } else {
-                    "authorities use"
-                },
-                list
-            );
+            // The plain-http notice is a diagnostic of the load itself and does
+            // not fail it; a library has no log sink, so stderr is the only place
+            // a seal-time warning can reach the reader the design addresses.
+            #[expect(
+                clippy::print_stderr,
+                reason = "the plain-http warning is a load-time diagnostic that must not fail the load"
+            )]
+            {
+                eprintln!(
+                    "rfc3161: warning: {} {} plain http ({}); integrity is still verified, \
+                     transport is not",
+                    insecure.len(),
+                    if insecure.len() == 1 {
+                        "authority uses"
+                    } else {
+                        "authorities use"
+                    },
+                    list
+                );
+            }
         }
         // A pin that had nothing to compare still verifies, so the seal is not
         // the place to fail — but the comparison is the thing a reader may
@@ -366,7 +385,8 @@ impl Policy {
                 .collect();
             let mut list = shown.join(", ");
             if unconfirmed.len() > shown.len() {
-                list.push_str(&format!(", and {} more", unconfirmed.len() - shown.len()));
+                write!(list, ", and {} more", unconfirmed.len() - shown.len())
+                    .expect("writing to a String cannot fail");
             }
             let first = shown.first().copied().unwrap_or("<id>");
             // `anchor confirm` takes exactly one id (its next positional is a
@@ -378,17 +398,23 @@ impl Policy {
             } else {
                 "run `git time anchor confirm <id>` for each to record it".to_owned()
             };
-            eprintln!(
-                "rfc3161: warning: {} {} pinned without a comparison ({}); {remedy} — the token \
-                 verifies either way",
-                unconfirmed.len(),
-                if unconfirmed.len() == 1 {
-                    "authority is"
-                } else {
-                    "authorities are"
-                },
-                list
-            );
+            #[expect(
+                clippy::print_stderr,
+                reason = "the unconfirmed-pin warning is a load-time diagnostic that must not fail the load"
+            )]
+            {
+                eprintln!(
+                    "rfc3161: warning: {} {} pinned without a comparison ({}); {remedy} — the token \
+                     verifies either way",
+                    unconfirmed.len(),
+                    if unconfirmed.len() == 1 {
+                        "authority is"
+                    } else {
+                        "authorities are"
+                    },
+                    list
+                );
+            }
         }
         Ok(policy)
     }
@@ -456,12 +482,11 @@ fn read_tsas(entries: &[(String, String)]) -> Result<Vec<TsaConfig>, ConfigError
         };
         let value = value.trim().to_owned();
 
-        let index = match sections.iter().position(|(seen, _)| seen == id) {
-            Some(index) => index,
-            None => {
-                sections.push((id.to_owned(), TsaFields::default()));
-                sections.len() - 1
-            }
+        let index = if let Some(index) = sections.iter().position(|(seen, _)| seen == id) {
+            index
+        } else {
+            sections.push((id.to_owned(), TsaFields::default()));
+            sections.len() - 1
         };
         let fields = &mut sections[index].1;
         let slot = match field {
@@ -592,6 +617,12 @@ fn parse_enum<T: Copy>(
 /// Public because a surface that shows a value without loading the whole policy
 /// — the authority rows — must accept exactly the spellings a load accepts; an
 /// invalid value is an error here, as it is in [`Policy::load`].
+///
+/// # Errors
+///
+/// [`ConfigError::Invalid`] carrying `key` and `value` when the spelling is not
+/// one git's booleans accept (case-insensitive `true`/`yes`/`on`/`1` or
+/// `false`/`no`/`off`/`0`).
 pub fn parse_bool(value: &str, key: &str) -> Result<bool, ConfigError> {
     match value.to_ascii_lowercase().as_str() {
         "true" | "yes" | "on" | "1" => Ok(true),

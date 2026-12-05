@@ -60,7 +60,7 @@ pub trait TsaBackend: Send + Sync {
 pub enum RawResponse {
     /// The TSA granted the request.
     Granted {
-        /// The `timeStampToken` ContentInfo, as the exact DER bytes of the
+        /// The `timeStampToken` `ContentInfo`, as the exact DER bytes of the
         /// response — header included.
         token: Vec<u8>,
         /// The TSA's `statusString` values, concatenated, when it sent any;
@@ -141,6 +141,10 @@ impl TsaError {
 
 // `std::io::Error` is neither `Clone` nor `PartialEq`, so equality is written
 // out; an `io::Error` compares by the kind and message a test can observe.
+#[expect(
+    clippy::match_same_arms,
+    reason = "each arm compares one variant with itself; merging the or-patterns would compare different variants as equal"
+)]
 impl PartialEq for TsaError {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {

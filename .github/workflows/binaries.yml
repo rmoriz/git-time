@@ -129,8 +129,7 @@ jobs:
       - name: Suite
         run: |
           cargo fmt --check
-          # Advisory until the BeautifulRust lint set is burned down.
-          cargo clippy --workspace --all-targets || true
+          cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
 
       - name: Build and stage

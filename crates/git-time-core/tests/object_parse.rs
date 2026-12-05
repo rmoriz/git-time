@@ -1,5 +1,10 @@
 //! Fail-closed parsing of raw git commit objects.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "test fixtures use fixed-width literals"
+)]
+
 use git_time_core::object::{CommitObject, ParseError};
 
 /// Folded value the `mergetag` header must yield: continuation lines lose their
@@ -97,7 +102,7 @@ fn splits_only_at_the_first_blank_line() {
 fn accepts_an_empty_message() {
     let commit = CommitObject::parse(b"tree 4b82\n\n").expect("parses");
     assert_eq!(commit.headers.len(), 1);
-    assert!(commit.message.is_empty());
+    assert_eq!(commit.message, [] as [u8; 0]);
 }
 
 #[test]
@@ -161,8 +166,11 @@ fn rejects_empty_input() {
 #[test]
 fn accepts_an_empty_header_section_and_an_empty_message() {
     let commit = CommitObject::parse(b"\n\n").expect("parses");
-    assert!(commit.headers.is_empty());
-    assert!(commit.message.is_empty());
+    assert_eq!(
+        commit.headers,
+        [] as [(std::vec::Vec<u8>, std::vec::Vec<u8>); 0]
+    );
+    assert_eq!(commit.message, [] as [u8; 0]);
 }
 
 #[test]

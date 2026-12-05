@@ -14,8 +14,8 @@
 //! `anchor pin` is a review artifact, not a trust store: test 8 proves `verify`
 //! judges from the anchor and is unchanged when the lock is deleted.
 //!
-//! The throwaway certificates are built for LibreSSL as well as OpenSSL:
-//! `-sha256` and a named curve, because LibreSSL's defaults (SHA-1 signatures,
+//! The throwaway certificates are built for `LibreSSL` as well as OpenSSL:
+//! `-sha256` and a named curve, because `LibreSSL`'s defaults (SHA-1 signatures,
 //! explicit EC parameters) are outside what `webpki` verifies, and a per-CA
 //! serial file because `-CAcreateserial` writes into the shared temp directory
 //! and races between parallel fixtures.
@@ -51,14 +51,17 @@ fn insulate() {
     ONCE.call_once(|| {
         // SAFETY: the only writer of these variables in the binary, run before
         // anything spawns git or the binary under test.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-            std::env::remove_var("GIT_DIR");
-            std::env::remove_var("GIT_WORK_TREE");
-            std::env::remove_var("GIT_INDEX_FILE");
-            std::env::remove_var("GIT_TIME_SKIP");
-        }
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns a child.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_DIR") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_WORK_TREE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_INDEX_FILE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_TIME_SKIP") };
     });
 }
 
@@ -79,7 +82,7 @@ fn pstr(path: &Path) -> String {
 
 /// A per-authority serial file for `openssl x509 -CAserial`.
 ///
-/// LibreSSL's `-CAcreateserial` ignores the CA's directory and writes a bare
+/// `LibreSSL`'s `-CAcreateserial` ignores the CA's directory and writes a bare
 /// `.srl` into the shared temp directory, so parallel fixtures race on one file
 /// and occasionally read it half-written. Owning the path keeps them apart.
 fn serial(ca: &Path) -> String {
@@ -105,17 +108,27 @@ fn ca_config(dir: &Path) -> String {
     pstr(&path)
 }
 
-/// The captured FreeTSA root, the one published fingerprint a test can match.
+/// The captured `FreeTSA` root, the one published fingerprint a test can match.
 fn freetsa_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../git-time-core/tests/fixtures/freetsa_root.pem")
 }
 
+/// A 20-byte all-zero fingerprint in the preset spelling: nothing serves it.
+fn wrong_fingerprint() -> String {
+    let mut wrong = "00:".repeat(19);
+    wrong.push_str("00");
+    wrong
+}
+
 /// Lowercase hex of the SHA-256 of `bytes`.
 fn fingerprint(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+
+    let mut fingerprint = String::with_capacity(bytes.len() * 2);
+    for byte in &Sha256::digest(bytes) {
+        write!(fingerprint, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    fingerprint
 }
 
 /// The SHA-256 fingerprint of `bytes` in the preset spelling: uppercase, colon
@@ -424,6 +437,8 @@ impl Repo {
     }
 
     fn init(&self) {
+        use std::os::unix::fs::PermissionsExt as _;
+
         git(self.path(), &["init", "-q", "-b", "main"]);
         git(self.path(), &["config", "user.name", "Test"]);
         git(self.path(), &["config", "user.email", "t@example.com"]);
@@ -436,12 +451,8 @@ impl Repo {
         let hooks = self.path().join(".git/hooks");
         std::fs::create_dir_all(&hooks).expect("hooks dir");
         let hook = hooks.join("post-commit");
-        std::fs::write(
-            &hook,
-            format!("#!/bin/sh\nexec '{}' hook post-commit\n", BIN),
-        )
-        .expect("write hook");
-        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::write(&hook, format!("#!/bin/sh\nexec '{BIN}' hook post-commit\n"))
+            .expect("write hook");
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
             .expect("chmod hook");
     }
@@ -485,7 +496,7 @@ impl Repo {
         )]
     }
 
-    /// A fetch that answers FreeTSA's own URL with the fixture root and every
+    /// A fetch that answers `FreeTSA`'s own URL with the fixture root and every
     /// other URL with the throwaway CA, so the one pinned preset with a kept
     /// fixture can be matched while the others exercise the mismatch path.
     fn fetch_known_root(&self) -> Vec<(&'static str, String)> {
@@ -1163,7 +1174,7 @@ fn an_accept_that_matches_nothing_pins_nothing() {
     repo.init();
     repo.serve();
     repo.add_tsa("acme", &repo.stub_url());
-    let wrong = "00:".repeat(19) + "00";
+    let wrong = wrong_fingerprint();
 
     let refused = repo.run_time_env(
         &[
@@ -1206,7 +1217,7 @@ fn an_accept_that_matches_nothing_is_said_on_a_pinned_bundle() {
             .success()
     );
     assert_eq!(repo.config("time.tsa.acme.tofu"), None);
-    let wrong = "00:".repeat(19) + "00";
+    let wrong = wrong_fingerprint();
 
     let again = repo.run_time_env(
         &[
@@ -1559,8 +1570,7 @@ fn confirm_accepts_the_compact_sha256_it_prints() {
     let compact = printed
         .lines()
         .find_map(|line| line.split("sha256 ").nth(1))
-        .map(str::trim)
-        .unwrap_or_else(|| panic!("the printed sha256: {printed}"));
+        .map_or_else(|| panic!("the printed sha256: {printed}"), str::trim);
     assert!(!compact.contains(':'), "the compact form: {compact}");
 
     let by_value = repo.run_time(&["anchor", "confirm", "acme", compact]);
@@ -1581,7 +1591,7 @@ fn confirm_refuses_a_root_the_bundle_lacks() {
     repo.add_tsa("acme", &repo.stub_url());
     assert!(repo.fetch_anchor("acme").status.success());
 
-    let wrong = "00:".repeat(19) + "00";
+    let wrong = wrong_fingerprint();
     let refused = repo.run_time(&["anchor", "confirm", "acme", &wrong]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stderr));
     assert!(
@@ -1748,7 +1758,7 @@ fn fetch_refuses_a_changed_root_and_appends_it_on_accept() {
         stdout.contains("1 root(s) appended, 2 now pinned"),
         "{stdout}"
     );
-    let store = git_time_core::trust::AnchorStore::load(&[("stub".to_owned(), anchor.clone())])
+    let store = git_time_core::trust::AnchorStore::load(&[("stub".to_owned(), anchor)])
         .expect("both roots load");
     let roots = &store.anchor("stub").expect("an anchor").roots;
     assert_eq!(roots.len(), 2, "the retired root stays next to the new one");
@@ -2385,7 +2395,12 @@ fn leading_whitespace_still_keys_the_id() {
     let repo = Repo::with_pinned_stub();
     assert!(repo.run_time(&["anchor", "pin"]).status.success());
     let lock = std::fs::read_to_string(repo.lock()).expect("the lock");
-    let indented: String = lock.lines().map(|line| format!("  {line}\n")).collect();
+    let mut indented = String::with_capacity(lock.len() + lock.lines().count() * 2);
+    for line in lock.lines() {
+        indented.push_str("  ");
+        indented.push_str(line);
+        indented.push('\n');
+    }
     std::fs::write(repo.lock(), indented).expect("indent the lock");
 
     let checked = repo.run_time(&["anchor", "pin", "--check"]);
@@ -2672,11 +2687,7 @@ fn preset_list_reads_the_probe_cache_and_only_refreshes_on_demand() {
         ),
     )];
     let entry = repo.xdg.path().join("git-time/probe/freetsa");
-    let calls = || {
-        std::fs::read_to_string(&calls_file)
-            .map(|text| text.lines().count())
-            .unwrap_or(0)
-    };
+    let calls = || std::fs::read_to_string(&calls_file).map_or(0, |text| text.lines().count());
     let freetsa = |listing: &str| -> Vec<String> {
         listing
             .lines()
@@ -2822,7 +2833,7 @@ fn a_configured_fingerprint_mismatch_is_refused() {
     repo.serve();
     repo.add_tsa("acme", &repo.stub_url());
     let served = git_time_core::trust::sha1_fingerprint(&first_der(&text(&repo.authority.bytes())));
-    let expected = "00:".repeat(19) + "00";
+    let expected = wrong_fingerprint();
     git(
         repo.path(),
         &["config", "--local", "time.tsa.acme.fingerprint", &expected],
@@ -3101,7 +3112,7 @@ fn tsa_add_writes_the_insecure_transport_when_accepted() {
 /// The prompt `tsa select` prints, so the count of re-asks can be counted.
 const SELECT_PROMPT: &str = "Authorities to enable (e.g. 1,3-4, all, none): ";
 
-/// Enable exactly the two selected, with their keys. Only FreeTSA's root is
+/// Enable exactly the two selected, with their keys. Only `FreeTSA`'s root is
 /// served, so it pins and prints its fingerprint; the second id is a published
 /// preset whose root the stub CA is not, so it is reported failed while its
 /// keys stay written.
@@ -3564,12 +3575,13 @@ fn install_carries_its_accept_over_the_handover() {
 
 #[test]
 fn select_checks_the_terminal_before_it_reads_the_config() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     // Both failures exit 2 with a message that does not say "not a terminal",
     // so only the message separates them: an unreadable configuration must not
     // win over the usage hint.
     let repo = Repo::new();
     repo.init();
-    use std::os::unix::fs::PermissionsExt as _;
     let config = repo.path().join(".git/config");
     std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o000))
         .expect("make the config unreadable");
@@ -4188,7 +4200,7 @@ fn restore_appends_a_named_root_after_accept() {
     );
     let stdout = ok(&accepted);
     assert!(stdout.contains("1 root(s) appended"), "{stdout}");
-    let store = git_time_core::trust::AnchorStore::load(&[("freetsa".to_owned(), anchor.clone())])
+    let store = git_time_core::trust::AnchorStore::load(&[("freetsa".to_owned(), anchor)])
         .expect("both roots load");
     assert_eq!(
         store.anchor("freetsa").expect("an anchor").roots.len(),

@@ -10,7 +10,7 @@
 //! fingerprint a published root of that authority carries.
 //!
 //! The order is deliberate: the curated default first, then the rest of the
-//! measured roots. No built-in preset is left to trust on first use. FreeTSA
+//! measured roots. No built-in preset is left to trust on first use. `FreeTSA`
 //! and DFN publish a plain PEM; for every other preset the anchor URL *is* the
 //! endpoint, because no certificate download is served there. The fetch asks the
 //! endpoint for a token and takes the self-signed root of the chain it replies
@@ -51,7 +51,7 @@
 //!
 //! # Which two are the default
 //!
-//! `freetsa` and `digicert`. DigiCert carries a measured fingerprint and is the
+//! `freetsa` and `digicert`. `DigiCert` carries a measured fingerprint and is the
 //! most available of the remaining set; Sectigo is not the second default
 //! because its endpoint refuses the TLS handshake on some stacks. Two, not one,
 //! so `required = 1` still has a second authority to fall back on, and no more
@@ -63,7 +63,7 @@
 //! **Measured** — every value below was obtained by querying the endpoint and
 //! walking the chain: the certificates of the reply, and the AIA `caIssuers`
 //! pointer where the root was not embedded. They are SHA-1 fingerprints, the
-//! form those authorities publish. Two values are SHA-256 instead: FreeTSA's
+//! form those authorities publish. Two values are SHA-256 instead: `FreeTSA`'s
 //! (published that way) and izenpe's (supplied below). Each value is compared
 //! in its own length, chosen from the value — see [`matching_digest`] in the
 //! CLI — so a preset may carry both spellings of one root: `freetsa`'s SHA-1

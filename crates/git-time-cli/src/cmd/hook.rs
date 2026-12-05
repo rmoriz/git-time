@@ -120,6 +120,10 @@ impl Event {
 /// Every failure ends in [`Exit::ok`] unless the policy says `fail`, in which
 /// case it ends on `3`. The gate is the exception: it exits `1` on a short
 /// quorum because refusing is its whole job.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the hook is a decision table over events; the order of the returns is the meaning"
+)]
 pub async fn run(directory: Option<std::path::PathBuf>, event: Event, squash: bool) -> Exit {
     let repo = match open(directory) {
         Ok(repo) => repo,
@@ -163,9 +167,8 @@ pub async fn run(directory: Option<std::path::PathBuf>, event: Event, squash: bo
         && let Some(rebase) = rebase_position(&repo)
     {
         match policy.seal_during_rebase {
-            SealDuringRebase::All => {}
             SealDuringRebase::Tip if !rebase.is_last => return Exit::ok(),
-            SealDuringRebase::Tip => {}
+            SealDuringRebase::All | SealDuringRebase::Tip => {}
             SealDuringRebase::Off => {
                 // Once per rebase: the marker lives in the rebase state
                 // directory, which git deletes when the rebase ends.
@@ -295,8 +298,7 @@ fn published(repo: &Repo, oid: &str) -> bool {
             "refs/remotes",
         ],
     )
-    .map(|listing| !listing.trim().is_empty())
-    .unwrap_or(false)
+    .is_ok_and(|listing| !listing.trim().is_empty())
 }
 
 /// The pre-commit probe: refuse the commit when fewer than `required`

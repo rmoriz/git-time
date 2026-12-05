@@ -5,7 +5,7 @@
 //! `git commit --no-gpg-sign` unsigned under `commit.gpgSign=true`. Every test
 //! repo is cut off from the developer's git config and keys: git runs with
 //! `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` at `/dev/null`, the settings each
-//! test relies on are written into the repo itself, and every OpenPGP and SSH
+//! test relies on are written into the repo itself, and every `OpenPGP` and SSH
 //! fixture is built from an ephemeral home directory.
 
 #![allow(
@@ -45,13 +45,11 @@ const MESSAGE: &str = "subject\n body keeps its space\nno trailing newline";
 fn insulate() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        // SAFETY: this is the only writer of these two variables except
-        // `GlobalConfig`, which runs under `ENV_LOCK` with the value set here
-        // and restores it afterwards.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-        }
+        // SAFETY: only writer of this variable except `GlobalConfig`, which runs
+        // under `ENV_LOCK` and restores it afterwards.
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: only writer of this variable in the binary.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
     });
 }
 
@@ -106,13 +104,13 @@ const OWNER: &str = "owner";
 /// slots for good, and a development machine runs out of them: spawning then
 /// fails with `EAGAIN` and unrelated tests fail on their first `git`.
 struct GpgHome {
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl GpgHome {
     fn new() -> Self {
         let home = Self {
-            _dir: TempDir::new().expect("temp home"),
+            dir: TempDir::new().expect("temp home"),
         };
         std::fs::write(home.path().join(OWNER), std::process::id().to_string())
             .expect("writes the owner");
@@ -120,7 +118,7 @@ impl GpgHome {
     }
 
     fn path(&self) -> &Path {
-        self._dir.path()
+        self.dir.path()
     }
 }
 
@@ -320,7 +318,7 @@ fn reap_abandoned_agents() {
     }
 }
 
-/// An ephemeral OpenPGP home with one key, generated once per test binary.
+/// An ephemeral `OpenPGP` home with one key, generated once per test binary.
 struct Pgp {
     _home: GpgHome,
     fingerprint: String,
@@ -365,7 +363,7 @@ fn fixtures() -> Arc<Fixtures> {
     created
 }
 
-/// The shared OpenPGP fixture, or `None` when `gpg` is not installed.
+/// The shared `OpenPGP` fixture, or `None` when `gpg` is not installed.
 fn pgp() -> Option<Tool<Pgp>> {
     let fixtures = fixtures();
     let value = fixtures.pgp.clone()?;
@@ -944,13 +942,10 @@ fn signing_covers_exactly_the_composed_object_for_openpgp() {
         eprintln!("skip: gpg unavailable");
         return;
     };
-    let (_dir, repo) = repo();
+    let (dir, repo) = repo();
     let commit = object(MESSAGE);
     // The issuer is left to `user.signingkey`, the config fallback.
-    git(
-        _dir.path(),
-        &["config", "user.signingkey", &pgp.fingerprint],
-    );
+    git(dir.path(), &["config", "user.signingkey", &pgp.fingerprint]);
 
     let armor = sign(
         &commit,
@@ -984,10 +979,10 @@ fn signing_covers_exactly_the_composed_object_for_ssh() {
         eprintln!("skip: ssh-keygen unavailable");
         return;
     };
-    let (_dir, repo) = repo();
+    let (dir, repo) = repo();
     let commit = object(MESSAGE);
     git(
-        _dir.path(),
+        dir.path(),
         &[
             "config",
             "user.signingkey",
@@ -1068,7 +1063,7 @@ fn an_ssh_key_file_that_is_missing_is_key_unavailable() {
         &["config", "user.signingkey", "/nonexistent/id_ed25519"],
     );
     let state = SignatureState::SignedSsh {
-        public_key: ssh.public_key.clone(),
+        public_key: ssh.public_key,
         header: SigHeader::Gpgsig,
     };
     assert_eq!(
@@ -1154,7 +1149,7 @@ fn a_default_key_command_without_the_matching_key_is_key_unavailable() {
         &["config", "gpg.ssh.defaultKeyCommand", "ssh-add -l"],
     );
     let state = SignatureState::SignedSsh {
-        public_key: ssh.public_key.clone(),
+        public_key: ssh.public_key,
         header: SigHeader::Gpgsig,
     };
     assert_eq!(
@@ -1356,7 +1351,7 @@ fn verify_reports_an_error_when_the_object_cannot_be_written() {
     let VerifyOutcome::Error(message) = outcome else {
         panic!("expected an error, got {outcome:?}");
     };
-    assert!(!message.is_empty());
+    assert_ne!(message, "");
 }
 
 #[test]
@@ -1453,7 +1448,7 @@ fn an_ssh_signature_verifies_when_the_signer_is_allowed() {
     let armor = sign(
         &commit,
         &SignatureState::SignedSsh {
-            public_key: ssh.public_key.clone(),
+            public_key: ssh.public_key,
             header: SigHeader::Gpgsig,
         },
         &repo,
@@ -1560,8 +1555,8 @@ fn sign_uses_the_signature_issuer_over_a_configured_one() {
         .expect("fingerprint")
         .to_owned();
 
-    let (_dir, repo) = repo();
-    git(_dir.path(), &["config", "user.signingkey", &other]);
+    let (dir, repo) = repo();
+    git(dir.path(), &["config", "user.signingkey", &other]);
     let commit = object(MESSAGE);
     let armor = sign(
         &commit,

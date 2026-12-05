@@ -11,6 +11,11 @@
 //! source that outlives the deadline becomes a `timeout` record instead of
 //! holding the seal.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "test fixtures use fixed-width literals"
+)]
+
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
@@ -31,9 +36,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The granted FreeTSA response; only its token matters to the pool.
+/// The granted `FreeTSA` response; only its token matters to the pool.
 const GRANTED: &[u8] = include_bytes!("fixtures/resp_granted_freetsa.tsr");
-/// The FreeTSA rejection for an unserved policy.
+/// The `FreeTSA` rejection for an unserved policy.
 const REJECTED: &[u8] = include_bytes!("fixtures/resp_rejected_freetsa.tsr");
 
 const CONTENT_TYPE_QUERY: &str = "application/timestamp-query";
@@ -104,7 +109,7 @@ impl Step {
 
 #[derive(Clone)]
 struct StubState {
-    script: Arc<Vec<Step>>,
+    script: Arc<[Step]>,
     hits: Arc<AtomicUsize>,
     bodies: Arc<Mutex<Vec<Vec<u8>>>>,
 }
@@ -121,7 +126,7 @@ impl Stub {
         let hits = Arc::new(AtomicUsize::new(0));
         let bodies = Arc::new(Mutex::new(Vec::new()));
         let state = StubState {
-            script: Arc::new(script),
+            script: Arc::from(script),
             hits: Arc::clone(&hits),
             bodies: Arc::clone(&bodies),
         };
@@ -232,7 +237,7 @@ fn request() -> StampRequest {
 fn granted_token() -> Vec<u8> {
     match parse_response(GRANTED).expect("granted fixture parses") {
         RawResponse::Granted { token, .. } => token,
-        other => panic!("granted fixture parsed as {other:?}"),
+        other @ RawResponse::Rejected { .. } => panic!("granted fixture parsed as {other:?}"),
     }
 }
 
@@ -389,7 +394,10 @@ async fn quorum_is_only_met_by_enough_tokens() {
     )
     .await;
     assert_eq!(enough.tokens.len(), 2);
-    assert!(enough.failures.is_empty());
+    assert_eq!(
+        enough.failures,
+        [] as [(std::string::String, std::string::String); 0]
+    );
     assert!(enough.met(&policy(2, Duration::from_secs(2))));
 }
 
@@ -405,7 +413,7 @@ async fn a_rejection_is_a_failure_with_its_reason() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(outcome.failures.len(), 1);
     let (id, reason) = &outcome.failures[0];
     assert_eq!(id, "freetsa");
@@ -429,7 +437,7 @@ async fn a_malformed_body_fails_without_a_retry() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(outcome.failures.len(), 1);
     assert!(
         outcome.failures[0].1.contains("malformed"),
@@ -471,7 +479,7 @@ async fn a_second_503_is_final() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(outcome.failures.len(), 1);
     assert_eq!(stuck.hits(), 2, "one retry, then the failure is kept");
 }
@@ -505,7 +513,7 @@ async fn a_plain_4xx_is_not_retried() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert!(
         outcome.failures[0].1.contains("400"),
         "{:?}",
@@ -538,7 +546,7 @@ async fn an_invalid_imprint_is_a_failure_per_source_and_sends_nothing() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     let ids: Vec<&str> = outcome.failures.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(ids, ["first", "second"]);
     assert!(
@@ -574,7 +582,7 @@ async fn an_invalid_policy_is_refused_before_any_request() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     let ids: Vec<&str> = outcome.failures.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(ids, ["first", "second"]);
     assert!(
@@ -587,8 +595,8 @@ async fn an_invalid_policy_is_refused_before_any_request() {
     );
     assert_eq!(first.hits(), 0);
     assert_eq!(second.hits(), 0);
-    assert!(first.bodies().is_empty());
-    assert!(second.bodies().is_empty());
+    assert_eq!(first.bodies(), [] as [std::vec::Vec<u8>; 0]);
+    assert_eq!(second.bodies(), [] as [std::vec::Vec<u8>; 0]);
 }
 
 #[tokio::test]
@@ -622,7 +630,7 @@ async fn a_transport_error_is_retried_exactly_once() {
     .expect("run finished");
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(outcome.failures.len(), 1);
     assert!(
         outcome.failures[0].1.contains("request failed"),
@@ -687,7 +695,7 @@ async fn an_oversize_streamed_body_fails_without_a_token() {
     )
     .await;
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(
         outcome.failures,
         [(
@@ -716,7 +724,7 @@ async fn an_announced_oversize_body_is_refused_without_reading() {
     let outcome = run(&backends, &request(), &policy(1, Duration::from_secs(10))).await;
     let elapsed = started.elapsed();
 
-    assert!(outcome.tokens.is_empty());
+    assert_eq!(outcome.tokens, [] as [git_time_core::tsa::StampedToken; 0]);
     assert_eq!(
         outcome.failures,
         [(

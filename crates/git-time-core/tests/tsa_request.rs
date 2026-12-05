@@ -3,7 +3,7 @@
 //! The request encoder is ours, so its DER is pinned byte for byte: a fixed
 //! nonce must always produce the same bytes, and the decoder mirror below proves
 //! the fields carry what RFC 3161 names them. The response parser is fed the two
-//! real FreeTSA captures; the granted one must hand its token back untouched,
+//! real `FreeTSA` captures; the granted one must hand its token back untouched,
 //! byte for byte as it sits in the fixture, because re-serialising CMS would
 //! change what later verification hashes over.
 
@@ -15,9 +15,9 @@ use rand_core::TryRng;
 use std::io::Write as _;
 use std::process::Command;
 
-/// The granted FreeTSA response, 4644 bytes.
+/// The granted `FreeTSA` response, 4644 bytes.
 const GRANTED: &[u8] = include_bytes!("fixtures/resp_granted_freetsa.tsr");
-/// The FreeTSA rejection for an unserved policy, 50 bytes.
+/// The `FreeTSA` rejection for an unserved policy, 50 bytes.
 const REJECTED: &[u8] = include_bytes!("fixtures/resp_rejected_freetsa.tsr");
 
 const SHA256_OID: &str = "2.16.840.1.101.3.4.2.1";
@@ -25,7 +25,7 @@ const SHA512_OID: &str = "2.16.840.1.101.3.4.2.3";
 
 /// The exact DER a request with imprint `00..1f`, nonce `01..08`, no policy and
 /// `certReq = TRUE` must produce. Hand-composed from RFC 3161:
-/// `30 41` (TimeStampReq, 65 bytes) `02 01 01` (version 1) `30 2f` (imprint)
+/// `30 41` (`TimeStampReq`, 65 bytes) `02 01 01` (version 1) `30 2f` (imprint)
 /// `30 0b 06 09 <sha256 oid>` (algorithm, no parameters) `04 20 <32 bytes>`
 /// `02 08 <nonce>` `01 01 ff` (certReq).
 const GOLDEN: &str = "\

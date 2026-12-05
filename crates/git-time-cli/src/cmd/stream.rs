@@ -261,9 +261,7 @@ mod tests {
                     // Slow printing, so the pool fills its window and parks while
                     // the printer is still near the head.
                     std::thread::sleep(std::time::Duration::from_millis(2));
-                    if index == 40 {
-                        panic!("printer died");
-                    }
+                    assert!(index != 40, "printer died");
                 },
             );
         }));
@@ -282,9 +280,7 @@ mod tests {
         ordered(
             &oids,
             |oid| {
-                if oid == "3" {
-                    panic!("boom");
-                }
+                assert!(oid != "3", "boom");
                 Ok(oid.to_owned())
             },
             |_, outcome| {

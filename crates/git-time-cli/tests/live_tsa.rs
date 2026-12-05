@@ -1,7 +1,7 @@
 //! The live network path: one public authority, a real commit, a real verdict.
 //!
 //! Unlike every other integration test this one talks to the internet. It seals
-//! through **FreeTSA** (`https://freetsa.org/tsr`, anchored at
+//! through **`FreeTSA`** (`https://freetsa.org/tsr`, anchored at
 //! `https://freetsa.org/files/cacert.pem`) by default; set `GIT_TIME_LIVE_TSA_URL`
 //! to another RFC 3161 endpoint to seal through that one instead, in which case
 //! the endpoint's own self-signed root is fetched as the anchor. Exactly one
@@ -62,7 +62,7 @@ struct Authority {
 }
 
 impl Authority {
-    /// FreeTSA, or the endpoint [`TSA_URL_VARIABLE`] names.
+    /// `FreeTSA`, or the endpoint [`TSA_URL_VARIABLE`] names.
     fn selected() -> Self {
         let override_url = std::env::var(TSA_URL_VARIABLE)
             .ok()
@@ -241,7 +241,10 @@ fn anchor_files(entries: std::fs::ReadDir) -> Vec<PathBuf> {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".pem") || name.ends_with(".pem.new"))
+                .is_some_and(|name| {
+                    let name = name.to_ascii_lowercase();
+                    name.strip_suffix(".pem").is_some() || name.strip_suffix(".pem.new").is_some()
+                })
         })
         .collect()
 }
@@ -250,6 +253,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+#[expect(clippy::print_stderr, reason = "diagnostic for a live/networked test")]
 fn skip(reason: &str) {
     eprintln!("live_tsa: SKIP: {reason}; the offline suite is unaffected");
 }
@@ -295,6 +299,10 @@ fn outage(reason: &str) -> bool {
 
 #[test]
 #[ignore = "talks to the public timestamp authorities over the network"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario reads better in one test"
+)]
 fn a_public_authority_seals_a_commit_and_verify_passes() {
     let live = Live::new();
     let authority = Authority::selected();
@@ -354,11 +362,9 @@ fn a_public_authority_seals_a_commit_and_verify_passes() {
 
     let output = live.commit("live seal");
     let stderr = text(&output.stderr);
-    if !output.status.success() {
-        // Only the commit itself failing is an error here: git ignoring the
-        // hook is not possible on a successful commit.
-        panic!("commit failed: {stderr}");
-    }
+    // Only the commit itself failing is an error here: git ignoring the
+    // hook is not possible on a successful commit.
+    assert!(output.status.success(), "commit failed: {stderr}");
     // Under quorum still prints `sealed`; an absent line means the hook never
     // got as far as stamping, which the network answer no longer excuses.
     assert!(

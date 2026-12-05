@@ -381,7 +381,10 @@ impl Prober {
     // The picker counts cells instead, so only this module's tests read it; the
     // tally has to survive a cell being overwritten by a later answer, which is
     // why the count lives here rather than being derived from a `Probes`.
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the picker counts cells, so only tests read it")
+    )]
     #[must_use]
     pub fn failed(&self) -> usize {
         self.shared.failed.load(Ordering::Relaxed)
@@ -416,7 +419,7 @@ fn close_sender(shared: &Shared) {
     let taken = shared
         .sender
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
     drop(taken);
 }
@@ -426,7 +429,7 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Queue> {
     shared
         .queue
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Append every index below `count` that is not in `skip`, in order, answering
@@ -450,7 +453,7 @@ fn spawn(shared: &Arc<Shared>) {
     let slot = shared
         .sender
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(sender) = slot.clone() else {
         return;
     };
@@ -505,7 +508,7 @@ fn work(shared: &Shared, sender: &Sender<(usize, Served)>) {
                 queue = shared
                     .wake
                     .wait(queue)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         };
         // Held across the fetch, the judgement and the send, so the row stays
@@ -553,7 +556,7 @@ pub(crate) mod tests {
 
     use super::{Cached, TTL, cached, forget, store};
 
-    /// The captured FreeTSA root: the one published fingerprint a test can match.
+    /// The captured `FreeTSA` root: the one published fingerprint a test can match.
     const FREETSA_ROOT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../git-time-core/tests/fixtures/freetsa_root.pem"
@@ -577,7 +580,8 @@ pub(crate) mod tests {
     /// id `x`, so the tests that move or use it take turns — across modules too.
     pub(crate) fn xdg_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn at(seconds: i64) -> jiff::Timestamp {
@@ -695,7 +699,10 @@ pub(crate) mod tests {
     #[test]
     // The restore makes the directory world-writable, which this test accepts:
     // it only has to leave a writable parent behind for `TempDir`'s cleanup.
-    #[allow(clippy::permissions_set_readonly_false)]
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "the test needs a non-writable parent, restored before cleanup"
+    )]
     fn a_write_under_a_read_only_parent_does_not_panic() {
         let _guard = xdg_lock();
         xdg();
@@ -794,7 +801,7 @@ pub(crate) mod tests {
         BASE64.decode(body).expect("base64")
     }
 
-    /// The FreeTSA root's DER.
+    /// The `FreeTSA` root's DER.
     fn freetsa_der() -> Vec<u8> {
         first_der(&std::fs::read_to_string(FREETSA_ROOT).expect("fixture"))
     }
@@ -855,7 +862,7 @@ pub(crate) mod tests {
         ));
     }
 
-    /// The stale 2020 root followed by the live FreeTSA root, both PEM, with the
+    /// The stale 2020 root followed by the live `FreeTSA` root, both PEM, with the
     /// preset values that publish each — so a caller publishes either or both.
     /// The concatenation also exercises the parser's PEM scanner across blocks.
     fn stale_and_live() -> (Vec<u8>, &'static str, &'static str) {
@@ -943,7 +950,7 @@ pub(crate) mod tests {
     }
 
     /// A fetch that logs its URL and answers the PEM at `path` whatever it was
-    /// asked for: every row gets the same FreeTSA root.
+    /// asked for: every row gets the same `FreeTSA` root.
     fn answering(path: &'static str) -> super::Fetch {
         let log = URLS
             .with(|slot| slot.borrow_mut().take())
@@ -954,7 +961,7 @@ pub(crate) mod tests {
         })
     }
 
-    /// The row of the FreeTSA preset: the one fingerprint a fixture can match.
+    /// The row of the `FreeTSA` preset: the one fingerprint a fixture can match.
     fn freetsa_index() -> usize {
         presets::PRESETS
             .iter()
@@ -1147,9 +1154,7 @@ pub(crate) mod tests {
         // zero, or a caller waiting on it would hang for good.
         let panicky = presets::PRESETS[freetsa_index()].anchor_url;
         let fetch: super::Fetch = Arc::new(move |url, _| {
-            if url == panicky {
-                panic!("the fixture panics here");
-            }
+            assert!(url != panicky, "the fixture panics here");
             std::fs::read(FREETSA_ROOT).map_err(|error| error.to_string())
         });
         let prober = super::Prober::start(&presets::PRESETS, fetch, &[]);
@@ -1171,7 +1176,7 @@ pub(crate) mod tests {
         // Every row is outstanding once before and once after the refresh, and
         // none has finished, so both runs are all still pending.
         assert_eq!(prober.pending(), 2 * presets::PRESETS.len());
-        assert!(prober.drain().is_empty());
+        assert_eq!(prober.drain(), Vec::new());
 
         open(&gate);
         let mut indices: Vec<usize> = wait(&prober).into_iter().map(|(index, _)| index).collect();

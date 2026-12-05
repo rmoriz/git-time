@@ -103,6 +103,14 @@ impl Digest {
     ///
     /// Fails closed: the shape must be exactly `alg:hex`, the algorithm must be
     /// known, the hex must be the algorithm's width and hex characters only.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Malformed`] when the value has no `:` or an empty algorithm
+    /// name, [`ParseError::UnknownAlg`] for an algorithm other than `sha256` or
+    /// `sha512`, [`ParseError::WrongLength`] when the hex is not twice the
+    /// algorithm's digest width, and [`ParseError::NotHex`] for a digit pair
+    /// that is not hexadecimal.
     pub fn parse(value: &str) -> Result<Self, ParseError> {
         let Some((alg, hex)) = value.split_once(':') else {
             return Err(ParseError::Malformed);

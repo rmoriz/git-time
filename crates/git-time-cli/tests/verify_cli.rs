@@ -7,7 +7,7 @@
 //! flight and pins the throwaway CA made for the run, so no verdict is reached
 //! on fixture bytes that were not issued here.
 //!
-//! The certificates are built for the older `openssl` a run may meet (LibreSSL,
+//! The certificates are built for the older `openssl` a run may meet (`LibreSSL`,
 //! OpenSSL 1.1.1) as well as a current one: `-sha256` and a named curve, because
 //! their defaults (SHA-1 signatures, explicit EC parameters) are outside what
 //! `webpki` verifies, a per-CA serial file because `-CAcreateserial` writes into
@@ -49,14 +49,17 @@ fn insulate() {
     ONCE.call_once(|| {
         // SAFETY: the only writer of these variables in the binary, run before
         // anything spawns git or gpg.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-            std::env::remove_var("GIT_DIR");
-            std::env::remove_var("GIT_WORK_TREE");
-            std::env::remove_var("GIT_INDEX_FILE");
-            std::env::remove_var("GIT_TIME_SKIP");
-        }
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns a child.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_DIR") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_WORK_TREE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_INDEX_FILE") };
+        // SAFETY: removing an inherited variable, same single writer.
+        unsafe { std::env::remove_var("GIT_TIME_SKIP") };
     });
 }
 
@@ -164,6 +167,10 @@ struct Authority {
 }
 
 impl Authority {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one end-to-end scenario reads better in one test"
+    )]
     fn new() -> Self {
         let dir = TempDir::new().expect("authority dir");
         let path = dir.path();
@@ -276,7 +283,10 @@ impl Authority {
         // Held across the openssl call: the serial file is the one piece of
         // shared state between two replies, and a collision makes the reply
         // fail (which shows up much later as a missing token).
-        let _guard = self.mint.lock().unwrap_or_else(|error| error.into_inner());
+        let _guard = self
+            .mint
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let index = self.counter.fetch_add(1, Ordering::SeqCst);
         let stem = self.dir.path().join(format!("q{index}"));
         let query_file = stem.with_extension("tsq");
@@ -320,7 +330,7 @@ fn pstr(path: &Path) -> String {
 
 /// A per-authority serial file for `openssl x509 -CAserial`.
 ///
-/// LibreSSL's `-CAcreateserial` ignores the CA's directory and writes a bare
+/// `LibreSSL`'s `-CAcreateserial` ignores the CA's directory and writes a bare
 /// `.srl` into the shared temp directory, so parallel fixtures race on one file
 /// and occasionally read it half-written. Owning the path keeps them apart.
 fn serial(ca: &Path) -> String {
@@ -648,12 +658,18 @@ impl Repo {
 
 /// Quote a path for `sh`.
 fn quote(path: &str) -> String {
-    format!("'{}'", path.replace('\'', r#"'\''"#))
+    format!("'{}'", path.replace('\'', r"'\''"))
 }
 
 /// Lowercase hex of `bytes`.
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
 }
 
 /// The number of objects reachable from every ref: the visible history.
@@ -842,7 +858,7 @@ fn json_commits(output: &Output) -> Vec<Value> {
         .clone()
 }
 
-/// A throwaway OpenPGP key, generated once per test binary.
+/// A throwaway `OpenPGP` key, generated once per test binary.
 fn signing_key() -> &'static str {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(|| {
@@ -1210,6 +1226,10 @@ fn a_token_older_than_every_pinned_root_names_the_fetch_hint() {
 /// commit keeps verifying and the new block names the new root. The lock diff is
 /// the review artifact: one added line, the retired root's line still there.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario reads better in one test"
+)]
 fn history_survives_a_rotation_end_to_end() {
     let mut repo = Repo::upright();
     repo.init();
@@ -2296,16 +2316,6 @@ fn a_tampered_pre_image_fails_the_openssl_script() {
 /// `mktemp` shape is never handed to anything destructive.
 #[test]
 fn the_openssl_script_cleans_its_scratch_directory() {
-    if !script_tools() {
-        eprintln!("skipping: openssl missing");
-        return;
-    }
-    let repo = Repo::new();
-    let oid = repo.head();
-    let script = text(&verify(&repo, &oid, &["--openssl"]).stdout);
-    let path = repo.path().join(".git/time-audit.sh");
-    let tmp = TempDir::new().expect("TMPDIR");
-
     fn run(path: &Path, dir: &Path, tmp: &Path) -> Command {
         let mut command = Command::new("sh");
         command
@@ -2319,6 +2329,16 @@ fn the_openssl_script_cleans_its_scratch_directory() {
             .stderr(Stdio::piped());
         command
     }
+
+    if !script_tools() {
+        eprintln!("skipping: openssl missing");
+        return;
+    }
+    let repo = Repo::new();
+    let oid = repo.head();
+    let script = text(&verify(&repo, &oid, &["--openssl"]).stdout);
+    let path = repo.path().join(".git/time-audit.sh");
+    let tmp = TempDir::new().expect("TMPDIR");
 
     assert!(
         script.contains("/*/*) rm -rf -- \"$scratch\""),

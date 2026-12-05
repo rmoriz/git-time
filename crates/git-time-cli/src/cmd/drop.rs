@@ -40,6 +40,10 @@ const DROPPED: &str = DROPPED_FILE;
 const DROPPED_MAX: usize = 200;
 
 /// Run `git time drop`.
+#[expect(
+    clippy::unused_async,
+    reason = "the call site in main.rs awaits every command, and a uniform signature keeps it so"
+)]
 pub async fn run(directory: Option<std::path::PathBuf>) -> Exit {
     let repo = match open(directory) {
         Ok(repo) => repo,
@@ -101,9 +105,7 @@ pub fn is_dropped(repo: &Repo, oid: &str) -> bool {
     let Ok(path) = git_path(repo, DROPPED) else {
         return false;
     };
-    std::fs::read_to_string(path)
-        .map(|text| text.lines().any(|line| line.trim() == oid))
-        .unwrap_or(false)
+    std::fs::read_to_string(path).is_ok_and(|text| text.lines().any(|line| line.trim() == oid))
 }
 
 /// Forget `oid`: it was sealed after all (`seal --force`).
@@ -156,7 +158,12 @@ fn entries(text: &str) -> Vec<&str> {
 
 /// `lines` as file content, one per line.
 fn joined(lines: &[&str]) -> String {
-    lines.iter().map(|line| format!("{line}\n")).collect()
+    let mut joined = String::new();
+    for line in lines {
+        joined.push_str(line);
+        joined.push('\n');
+    }
+    joined
 }
 
 /// Whether `oid` still names a commit in this repository.

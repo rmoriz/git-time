@@ -22,7 +22,7 @@
 //! 2. the record's TSA id is pinned ([`Invalid::Untrusted`]);
 //! 3. the signed signing-certificate attribute names the signer
 //!    ([`Invalid::EssMissing`], [`Invalid::EssMismatch`],
-//!    [`Invalid::EssMalformed`]), and the TSTInfo `tsa` name, when present, is
+//!    [`Invalid::EssMalformed`]), and the `TSTInfo` `tsa` name, when present, is
 //!    the signer's ([`Invalid::TsaName`]). These come before the signature
 //!    deliberately: the `sid` is outside it, so the attribute is the only signed
 //!    binding to the certificate, and a token whose binding was patched has to
@@ -38,10 +38,10 @@
 //!    or [`Invalid::Malformed`] for a structurally unusable signature); the EKU
 //!    must be critical and name no purpose but timestamping, which is stricter
 //!    than `webpki` alone (see [`sole_timestamping_eku`]);
-//! 6. the record's imprint algorithm agrees with its imprint, and the TSTInfo
+//! 6. the record's imprint algorithm agrees with its imprint, and the `TSTInfo`
 //!    imprint equals the expected imprint ([`Invalid::Imprint`]);
-//! 7. the TSTInfo nonce equals the recorded one ([`Invalid::Nonce`]);
-//! 8. the TSTInfo policy equals the recorded one, when one was recorded
+//! 7. the `TSTInfo` nonce equals the recorded one ([`Invalid::Nonce`]);
+//! 8. the `TSTInfo` policy equals the recorded one, when one was recorded
 //!    ([`Invalid::Policy`]);
 //! 9. genTime lies inside the caller's range ([`Invalid::CertNotValidAtGenTime`]);
 //! 10. genTime is not after the signer certificate's `notAfter`
@@ -50,11 +50,11 @@
 //!     belt-and-braces ([`expired`] has its own unit test).
 //!
 //! One deliberate exception to "the signature comes first": a record that names
-//! a policy while the TSTInfo carries none is answered with [`Invalid::Policy`]
+//! a policy while the `TSTInfo` carries none is answered with [`Invalid::Policy`]
 //! before any cryptographic step: the check needs only the parsed structure, and
 //! a token that claims a policy it does not carry should not be reported as
 //! merely [`Invalid::Malformed`] just because its signature is over a differently
-//! shaped TSTInfo.
+//! shaped `TSTInfo`.
 //!
 //! # Why the signature is verified here
 //!
@@ -62,14 +62,14 @@
 //! implementation of the chain and EKU rules, and its
 //! [`TsaAuthority`](sigstore_tsa::TsaAuthority) is used verbatim as the anchor
 //! bundle. Its signature step cannot express ECDSA P-384 with SHA-512 — exactly
-//! what FreeTSA signs with — because its scheme enum has no such variant, so the
+//! what `FreeTSA` signs with — because its scheme enum has no such variant, so the
 //! CMS signature is verified directly here (`aws-lc-rs`) and the chain through
 //! `rustls-webpki` with the same rules the library applies: build to the pinned
 //! root, pin the signer to the token's own CMS signer, and require the
 //! timestamping EKU at genTime.
 //!
 //! Two shapes `ring` cannot express are verified by a second, narrow path
-//! instead (see [`verify_without_ring`]): a SHA-1 signer info, which LibreSSL's
+//! instead (see [`verify_without_ring`]): a SHA-1 signer info, which `LibreSSL`'s
 //! `openssl ts -reply` writes whatever the query asked for, and an EC key whose
 //! parameters are explicit domain parameters rather than a named curve. Both are
 //! legal RFC 3161; refusing them would fail whole TSA services for the shape of
@@ -98,6 +98,7 @@
 //! ([`sole_timestamping_eku`]).
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::ops::Range;
 
 use aws_lc_rs::signature::{
@@ -220,7 +221,7 @@ pub enum Invalid {
     /// A signing-certificate attribute is present but not one identifier with
     /// one supported hash over `certs[0]`.
     EssMalformed,
-    /// The TSTInfo's `tsa` field does not name the signer.
+    /// The `TSTInfo`'s `tsa` field does not name the signer.
     TsaName,
 }
 
@@ -351,7 +352,7 @@ pub fn signer_certificate(token: &[u8]) -> Option<Vec<u8>> {
     signer.to_der().ok()
 }
 
-/// The genTime a token claims, when the TSTInfo can be read.
+/// The genTime a token claims, when the `TSTInfo` can be read.
 ///
 /// It is the time the token says it was issued, and the time a verification is
 /// judged at: a root or a signer only vouches inside its own window, so a reader
@@ -359,7 +360,7 @@ pub fn signer_certificate(token: &[u8]) -> Option<Vec<u8>> {
 /// the wall clock. Like [`signer_certificate`], it runs no chain validation; a
 /// token that names a genTime has not thereby earned trust.
 ///
-/// A token whose CMS or TSTInfo does not parse has no readable time and yields
+/// A token whose CMS or `TSTInfo` does not parse has no readable time and yields
 /// `None`; the caller then has no `-attime` to offer and says so.
 #[must_use]
 pub fn gen_time(token: &[u8]) -> Option<Timestamp> {
@@ -475,7 +476,7 @@ struct Parsed {
     digest_alg: ObjectIdentifier,
 }
 
-/// The TSTInfo fields verification needs.
+/// The `TSTInfo` fields verification needs.
 struct Tst {
     policy: Option<String>,
     imprint_alg: ObjectIdentifier,
@@ -504,11 +505,11 @@ struct EssId {
     hash_algorithm: Option<AlgorithmIdentifierOwned>,
     cert_hash: OctetString,
     #[asn1(optional = "true")]
-    _issuer_serial: Option<der::Any>,
+    issuer_serial: Option<der::Any>,
 }
 
 impl Parsed {
-    /// Parse the CMS structure: signer, chain, signed attributes and TSTInfo.
+    /// Parse the CMS structure: signer, chain, signed attributes and `TSTInfo`.
     fn parse(token: &[u8]) -> Result<Self, Invalid> {
         let signed_data = parse_signed_data(token)?;
 
@@ -641,7 +642,7 @@ impl Parsed {
     }
 
     /// Verify the CMS signature over the signed attributes with the signer key,
-    /// after binding the signed attributes to the TSTInfo they claim to cover.
+    /// after binding the signed attributes to the `TSTInfo` they claim to cover.
     fn verify_signature(&self) -> Result<(), Invalid> {
         let message_digest = message_digest(&self.attributes)?;
         let computed = hash(&self.digest_alg, &self.tst_info_der)?;
@@ -713,9 +714,9 @@ fn signature_algorithm(
 /// Verify a signature `ring` has no algorithm for.
 ///
 /// Two legal shapes reach here: a SHA-1 signer info (`ring` knows no SHA-1
-/// algorithm; LibreSSL's `openssl ts -reply` writes SHA-1 whatever the query
+/// algorithm; `LibreSSL`'s `openssl ts -reply` writes SHA-1 whatever the query
 /// asked for) and an EC key whose parameters are a full `SpecifiedECDomain`
-/// instead of a named curve (LibreSSL's other default). The hash is computed
+/// instead of a named curve (`LibreSSL`'s other default). The hash is computed
 /// here and handed to a verifier that takes a pre-hash.
 fn verify_without_ring(
     spki: &x509_cert::spki::SubjectPublicKeyInfoOwned,
@@ -941,7 +942,7 @@ fn content_type(attributes: &x509_cert::attr::Attributes) -> Result<(), Invalid>
 /// `SigningCertificateV2` (`ESSCertIDv2`, any hash, SHA-256 when the field is
 /// omitted). The `sid` that the signer is looked up by is not covered by the
 /// signature; this attribute is, and it is therefore the only signed binding
-/// between the TSTInfo and the certificate that signed it. A token without one
+/// between the `TSTInfo` and the certificate that signed it. A token without one
 /// is refused, and so is one naming another certificate.
 ///
 /// Both attributes are judged even when one of them matched: a token carrying
@@ -965,10 +966,10 @@ fn signer_identification(attributes: &Attributes, signer: &Certificate) -> Resul
     }
 
     let signer_der = signer.to_der().map_err(|_| Invalid::EssMalformed)?;
-    for attribute in v1.iter() {
+    for attribute in &v1 {
         ess_identifier(attribute, OID_SHA1, &signer_der)?;
     }
-    for attribute in v2.iter() {
+    for attribute in &v2 {
         // No algorithm field means SHA-256; a named one is used as it is and an
         // unsupported one is refused further down.
         ess_identifier(attribute, OID_SHA256, &signer_der)?;
@@ -1008,7 +1009,7 @@ fn ess_identifier(
     }
 }
 
-/// Whether the TSTInfo's `tsa` field names the signer.
+/// Whether the `TSTInfo`'s `tsa` field names the signer.
 ///
 /// RFC 3161 makes the field optional and informational, but when a TSA writes
 /// it, it must be about the certificate that signed: a `directoryName` is
@@ -1112,7 +1113,11 @@ fn sole_timestamping_eku(certificate: &Certificate) -> bool {
 
 /// Lowercase hex, as the serial is rendered.
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(out, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    out
 }
 
 /// Hash `bytes` with the digest the token declares, or `Malformed` for an
@@ -1216,7 +1221,7 @@ impl Tst {
     }
 }
 
-/// Read, as dotted decimal, the policy OID the TSTInfo declares.
+/// Read, as dotted decimal, the policy OID the `TSTInfo` declares.
 ///
 /// `der` decodes OIDs through `const_oid`, which rejects any body shorter than
 /// three bytes; Apple's policy `1.2.3` encodes to two. The policy is only ever
@@ -1263,7 +1268,7 @@ fn policy_oid(reader: &mut SliceReader<'_>) -> Result<String, Invalid> {
 ///
 /// RFC 3161 allows fractional seconds and TSAs use them (Lex Persona sends
 /// milliseconds), while the `der` crate accepts exactly the 15-byte whole-second
-/// form RFC 5280 writes for certificates. Verification compares what the TSTInfo
+/// form RFC 5280 writes for certificates. Verification compares what the `TSTInfo`
 /// declares, so the fraction is dropped before parsing; only the whole second is
 /// kept anyway.
 fn generalized_time(raw: &[u8]) -> Result<Timestamp, Invalid> {
@@ -1519,7 +1524,7 @@ mod tests {
     }
 
     /// An attribute carrying already-encoded values.
-    fn attribute_of(oid: ObjectIdentifier, values: Vec<Vec<u8>>) -> Attribute {
+    fn attribute_of(oid: ObjectIdentifier, values: &[Vec<u8>]) -> Attribute {
         let values = values
             .iter()
             .map(|value| der::Any::from_der(value).expect("value parses"))
@@ -1540,7 +1545,7 @@ mod tests {
             hash_algorithm: None,
             cert_hash: OctetString::new(hash(&digest, &der).expect("digest is supported"))
                 .expect("hash fits"),
-            _issuer_serial: None,
+            issuer_serial: None,
         }
     }
 
@@ -1568,7 +1573,7 @@ mod tests {
             algorithm
         };
         let ids = EssIds { certs: vec![id] };
-        attribute_of(oid, vec![ids.to_der().expect("identifiers encode")])
+        attribute_of(oid, &[ids.to_der().expect("identifiers encode")])
     }
 
     /// Run `signer_identification` over `attributes`.
@@ -1669,11 +1674,9 @@ mod tests {
             identification(
                 vec![attribute_of(
                     OID_SIGNING_CERTIFICATE_V2,
-                    vec![
-                        EssIds { certs: vec![id] }
-                            .to_der()
-                            .expect("identifiers encode")
-                    ]
+                    &[EssIds { certs: vec![id] }
+                        .to_der()
+                        .expect("identifiers encode")]
                 )],
                 &signer
             ),
@@ -1696,11 +1699,9 @@ mod tests {
             identification(
                 vec![attribute_of(
                     OID_SIGNING_CERTIFICATE_V2,
-                    vec![
-                        EssIds { certs: vec![id] }
-                            .to_der()
-                            .expect("identifiers encode")
-                    ]
+                    &[EssIds { certs: vec![id] }
+                        .to_der()
+                        .expect("identifiers encode")]
                 )],
                 &signer
             ),
@@ -1731,7 +1732,7 @@ mod tests {
     fn an_identifier_attribute_with_two_values_is_malformed() {
         let signer = certificate_with_eku("extendedKeyUsage=critical,timeStamping");
         let other = certificate_with_eku("extendedKeyUsage=critical,timeStamping");
-        let values = [&signer, &other]
+        let values: Vec<Vec<u8>> = [&signer, &other]
             .into_iter()
             .map(|certificate| {
                 EssIds {
@@ -1744,7 +1745,7 @@ mod tests {
 
         assert_eq!(
             identification(
-                vec![attribute_of(OID_SIGNING_CERTIFICATE_V2, values)],
+                vec![attribute_of(OID_SIGNING_CERTIFICATE_V2, &values)],
                 &signer
             ),
             Err(Invalid::EssMalformed)
@@ -1759,7 +1760,7 @@ mod tests {
 
         assert_eq!(
             identification(
-                vec![attribute_of(OID_SIGNING_CERTIFICATE_V2, vec![empty])],
+                vec![attribute_of(OID_SIGNING_CERTIFICATE_V2, &[empty])],
                 &signer
             ),
             Err(Invalid::EssMalformed)
@@ -1778,7 +1779,7 @@ mod tests {
             identification(
                 vec![attribute_of(
                     OID_SIGNING_CERTIFICATE_V2,
-                    vec![ids.to_der().expect("encodes")]
+                    &[ids.to_der().expect("encodes")]
                 )],
                 &signer
             ),

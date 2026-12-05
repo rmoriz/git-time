@@ -18,7 +18,7 @@
 //! splices the armor back under [`SignatureState::header`] — the same header
 //! name the object had, never a different one.
 //!
-//! Keys come from the signature: the OpenPGP issuer fingerprint is read out of
+//! Keys come from the signature: the `OpenPGP` issuer fingerprint is read out of
 //! the armor with `gpg --list-packets`, the SSH public key out of the signature
 //! blob itself. Configuration is only the fallback for a signature that carries
 //! no issuer.
@@ -37,7 +37,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use crate::object::CommitObject;
 use crate::repo::{Repo, RepoError, run_git};
 
-/// First line of an OpenPGP armor.
+/// First line of an `OpenPGP` armor.
 const PGP_ARMOR: &str = "-----BEGIN PGP SIGNATURE-----";
 /// First line of an SSH signature armor.
 const SSH_ARMOR: &str = "-----BEGIN SSH SIGNATURE-----";
@@ -84,17 +84,22 @@ impl SigHeader {
 pub enum SignatureState {
     /// No signature header: the rewrite must leave the object unsigned.
     Unsigned,
-    /// Signed with OpenPGP. `issuer` is the key fingerprint (or key ID) the
+    /// Signed with `OpenPGP`. `issuer` is the key fingerprint (or key ID) the
     /// signature names, when it names one; `header` is where it sits.
     SignedOpenPgp {
+        /// The issuer fingerprint or key ID the armor names, if it names one.
         issuer: Option<String>,
+        /// The header the signature was read from, to write it back under.
         header: SigHeader,
     },
     /// Signed with SSH. `public_key` is the embedded key as an
     /// `authorized_keys` line, or empty when the armor could not be read;
     /// `header` is where the signature sits.
     SignedSsh {
+        /// The embedded public key as an `authorized_keys` line, or empty when
+        /// the armor could not be read.
         public_key: String,
+        /// The header the signature was read from, to write it back under.
         header: SigHeader,
     },
 }
@@ -170,7 +175,7 @@ pub enum VerifyOutcome {
 /// still reported as signed, with an empty key, so the signature is never
 /// dropped.
 ///
-/// Reading an OpenPGP issuer spawns `gpg --list-packets`. Without a usable gpg
+/// Reading an `OpenPGP` issuer spawns `gpg --list-packets`. Without a usable gpg
 /// the issuer is `None`, which leaves key choice to configuration later on.
 #[must_use]
 pub fn inspect(commit: &CommitObject) -> SignatureState {
@@ -204,6 +209,12 @@ pub fn inspect(commit: &CommitObject) -> SignatureState {
 /// `gpg.format` defaults to `openpgp`, as in git, and is compared without case
 /// like git does. A value git does not know is an error rather than a silent
 /// fallback to a format the user did not ask for.
+///
+/// # Errors
+///
+/// [`FormatError::Unknown`] carrying the value when `gpg.format` names neither
+/// `openpgp` nor `ssh`, and [`FormatError::Repo`] when the configuration cannot
+/// be read.
 pub fn format(repo: &Repo) -> Result<Format, FormatError> {
     match repo.config("gpg.format")?.as_deref() {
         None => Ok(Format::OpenPgp),
@@ -224,6 +235,12 @@ pub fn format(repo: &Repo) -> Result<Format, FormatError> {
 /// `commit` must not carry a `gpgsig`/`gpgsig-sha256` header: the armor would
 /// then cover the old signature as well, and git rejects the spliced-in second
 /// one. Debug builds assert this; use [`CommitObject::without_signature`] first.
+///
+/// # Errors
+///
+/// [`SignError::Failed`] for an unsigned [`SignatureState`], and otherwise the
+/// signer's own verdict: [`SignError::Cancelled`], [`SignError::KeyUnavailable`]
+/// or [`SignError::Failed`] with its message.
 pub fn sign(
     commit: &CommitObject,
     state: &SignatureState,
@@ -419,7 +436,7 @@ fn ssh_key_file(public_key: &str, repo: &Repo) -> Result<KeyFile, SignError> {
 
 // --- reading the armor ---------------------------------------------------
 
-/// The issuer fingerprint (or key ID) an OpenPGP armor names.
+/// The issuer fingerprint (or key ID) an `OpenPGP` armor names.
 fn pgp_issuer(armor: &str) -> Option<String> {
     let mut child = Command::new("gpg")
         .args(["--batch", "--list-packets"])

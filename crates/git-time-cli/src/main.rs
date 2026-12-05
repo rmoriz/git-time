@@ -31,6 +31,25 @@
         reason = "unit tests set process environment once, before any child runs"
     )
 )]
+// A binary exports nothing, so every `pub` item here is unreachable from
+// another crate by construction; the lint can only demand a crate-wide
+// `pub(crate)` rename that changes no visibility. It stays on for the library.
+#![expect(
+    unreachable_pub,
+    reason = "a binary has no external API: `pub` is module wiring, not export"
+)]
+// The terminal text *is* this binary's product, so printing is the interface.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the CLI's output is its interface, not library logging"
+)]
+// Command functions take the flags clap already parsed (`--json`, `--force`);
+// spelling each as a two-variant enum would only repeat what clap did.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "these bools are clap flags being dispatched to one command"
+)]
 
 mod cmd;
 
@@ -194,7 +213,7 @@ enum Command {
 }
 
 #[cfg(unix)]
-#[allow(unsafe_code, reason = "the one FFI declaration this binary needs")]
+#[expect(unsafe_code, reason = "the one FFI declaration this binary needs")]
 unsafe extern "C" {
     /// `signal(2)`; the two constants below are all this needs of it.
     fn signal(number: i32, handler: usize) -> usize;
@@ -215,7 +234,7 @@ const SIG_DFL: usize = 0;
 /// exit 101; the default disposition ends the process quietly, and no caller
 /// of a streaming reader wants more than that.
 #[cfg(unix)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the one FFI call in this binary, reviewed above"
 )]

@@ -121,16 +121,20 @@ impl Report {
 }
 
 /// Build and print the report; the code is `1` when there is a problem.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the report is one ordered walk over the things doctor checks; splitting it would \
+              hide which check a printed line belongs to"
+)]
 fn report(repo: &Repo, json_output: bool) -> Result<u8, Exit> {
     let mut report = Report::new();
 
     let binary = binary_on_path();
-    match &binary {
-        Some(path) => report.say(format!("binary: {}", path.display())),
-        None => {
-            report.say("binary: missing (git-time is not on PATH)".to_owned());
-            report.problem("git-time is not on PATH, so the shims cannot seal".to_owned());
-        }
+    if let Some(path) = &binary {
+        report.say(format!("binary: {}", path.display()));
+    } else {
+        report.say("binary: missing (git-time is not on PATH)".to_owned());
+        report.problem("git-time is not on PATH, so the shims cannot seal".to_owned());
     }
 
     let dir = hooks::hooks_dir(repo)?;
@@ -355,11 +359,11 @@ fn report(repo: &Repo, json_output: bool) -> Result<u8, Exit> {
                         .roots
                         .iter()
                         .filter(|root| {
-                            x509_cert::Certificate::from_der(root.as_bytes())
-                                .ok()
-                                .is_some_and(|certificate| {
+                            x509_cert::Certificate::from_der(root.as_bytes()).is_ok_and(
+                                |certificate| {
                                     anchors::expired(&anchors::not_after(&certificate), now)
-                                })
+                                },
+                            )
                         })
                         .count();
                     pinned.insert(
@@ -465,7 +469,7 @@ fn report(repo: &Repo, json_output: bool) -> Result<u8, Exit> {
             report.say(format!(
                 "anchor {}: {} (no url configured, unused)",
                 anchor.id,
-                anchor.configured.display()
+                anchor.literal.display()
             ));
         }
     }
@@ -483,7 +487,7 @@ fn report(repo: &Repo, json_output: bool) -> Result<u8, Exit> {
     let problem_count = report.problems.len();
     report.say(format!("problems: {problem_count}"));
 
-    let code = if report.problems.is_empty() { 0 } else { 1 };
+    let code = u8::from(!report.problems.is_empty());
     if json_output {
         let hooks: Map<String, Value> = states
             .iter()

@@ -19,7 +19,13 @@ const RAW_SHA512: &str = "84e0229561589b8221866772078c6199a6d396c3737b171da33ec1
 751961cfaef32f2e8606e9118bc60d077ce902474637a8ee53730116d56241";
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
 }
 
 #[test]
@@ -120,9 +126,9 @@ fn parse_rejects_an_unknown_algorithm() {
 fn parse_rejects_a_hex_length_that_does_not_match_the_algorithm() {
     for value in [
         format!("sha256:{}", &ABC_SHA256[..62]),
-        format!("sha256:{}0", ABC_SHA256),
+        format!("sha256:{ABC_SHA256}0"),
         format!("sha512:{}", &ABC_SHA512[..126]),
-        format!("sha512:{}0", ABC_SHA512),
+        format!("sha512:{ABC_SHA512}0"),
         "sha256:".to_owned(),
         "sha256:abc:def".to_owned(),
     ] {

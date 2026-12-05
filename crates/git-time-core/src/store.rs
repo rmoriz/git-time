@@ -187,6 +187,12 @@ pub struct TrailerBlock {
 /// with reason `oversized`, so a short block stays gradeable. Dropping stops at
 /// zero tokens; a block that still exceeds the budget is
 /// [`EncodeError::TooLarge`] carrying the attempted and the allowed size.
+///
+/// # Errors
+///
+/// [`EncodeError::Invalid`] when a field or the imprint cannot be carried by the
+/// wire format, and [`EncodeError::TooLarge`] when the block still exceeds
+/// `max_bytes` with every token dropped.
 pub fn encode(block: &TrailerBlock, max_bytes: usize) -> Result<Vec<u8>, EncodeError> {
     let (kept, oversized) = validate(block)?;
     // Only the kept tokens are compressed, so a dropped giant costs no zstd run.
@@ -236,6 +242,13 @@ pub fn encode(block: &TrailerBlock, max_bytes: usize) -> Result<Vec<u8>, EncodeE
 /// Fails closed on a malformed line, a malformed value, a duplicate `Imprint`,
 /// `Object` or `Anchor`, an `Anchor` naming no token or failure of the block,
 /// and on an `Imprint` that is missing altogether.
+///
+/// # Errors
+///
+/// [`DecodeError::Malformed`] for a missing `: ` separator, an empty field name,
+/// a missing space after the colon, or a duplicate `Imprint`; the other
+/// [`DecodeError`] variants when a typed value (imprint, object id, anchor,
+/// token or failure) does not decode.
 pub fn decode(bytes: &[u8]) -> Result<Option<TrailerBlock>, DecodeError> {
     let mut imprint: Option<Digest> = None;
     let mut object: Option<String> = None;
@@ -631,7 +644,7 @@ fn parse_token(value: &[u8]) -> Result<TokenRecord, DecodeError> {
             field: "alg".to_owned(),
             reason: "unknown algorithm".to_owned(),
         })?;
-    let policy = take(&fields, &mut cursor, b"policy")?
+    let policy = take(&fields, &mut cursor, b"policy")
         .map(|value| text(value, "policy"))
         .transpose()?;
     let nonce = unhex(require(&fields, &mut cursor, b"nonce")?, "nonce")?;
@@ -670,8 +683,11 @@ fn inflate(tst: &[u8]) -> Result<Vec<u8>, DecodeError> {
         .decode(tst)
         .map_err(|error| invalid(format!("not unpadded base64url: {error}")))?;
 
+    // `MAX_TOKEN_BYTES` is a compile-time cap that fits `u64`; a zstd frame
+    // reports both its content size and the stream length as `u64`.
+    let cap = u64::try_from(MAX_TOKEN_BYTES).expect("the token cap fits in u64");
     match zstd::zstd_safe::get_frame_content_size(&compressed) {
-        Ok(Some(size)) if size > MAX_TOKEN_BYTES as u64 => {
+        Ok(Some(size)) if size > cap => {
             return Err(invalid(format!(
                 "announces {size} bytes, over the {MAX_TOKEN_BYTES} byte cap"
             )));
@@ -689,7 +705,7 @@ fn inflate(tst: &[u8]) -> Result<Vec<u8>, DecodeError> {
     // One byte past the cap tells "exactly at the cap" from "over it".
     let mut token = Vec::new();
     decoder
-        .take(MAX_TOKEN_BYTES as u64 + 1)
+        .take(cap + 1)
         .read_to_end(&mut token)
         .map_err(|error| invalid(format!("not a zstd frame: {error}")))?;
     if token.len() > MAX_TOKEN_BYTES {
@@ -741,17 +757,13 @@ fn pairs<'a>(value: &'a [u8], label: &str) -> Result<Vec<Field<'a>>, DecodeError
 }
 
 /// Take the field called `key` at `cursor`, if the next field is that one.
-fn take<'a>(
-    fields: &[(&'a [u8], &'a [u8])],
-    cursor: &mut usize,
-    key: &[u8],
-) -> Result<Option<&'a [u8]>, DecodeError> {
+fn take<'a>(fields: &[(&'a [u8], &'a [u8])], cursor: &mut usize, key: &[u8]) -> Option<&'a [u8]> {
     match fields.get(*cursor) {
         Some((name, value)) if *name == key => {
             *cursor += 1;
-            Ok(Some(value))
+            Some(value)
         }
-        _ => Ok(None),
+        _ => None,
     }
 }
 
@@ -761,7 +773,7 @@ fn require<'a>(
     cursor: &mut usize,
     key: &[u8],
 ) -> Result<&'a [u8], DecodeError> {
-    take(fields, cursor, key)?.ok_or_else(|| DecodeError::InvalidField {
+    take(fields, cursor, key).ok_or_else(|| DecodeError::InvalidField {
         field: String::from_utf8_lossy(key).into_owned(),
         reason: "field missing or out of order".to_owned(),
     })
@@ -806,7 +818,11 @@ fn nibble(byte: u8) -> Option<u8> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(out, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    out
 }
 
 fn is_object_oid(value: &str) -> bool {

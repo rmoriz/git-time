@@ -90,6 +90,12 @@ impl TsaBackend for HttpBackend {
 impl HttpBackend {
     /// One attempt: send, bound the body, check the status, parse it.
     async fn post(&self, client: &reqwest::Client, body: &[u8]) -> Result<Vec<u8>, TsaError> {
+        // One byte past the cap tells "exactly at the cap" from "over it".
+        const LIMIT: usize = MAX_RESPONSE_BYTES + 1;
+        // The announced length is a `u64`; the cap is a compile-time count that
+        // fits one.
+        let cap = u64::try_from(MAX_RESPONSE_BYTES).expect("the response cap fits in u64");
+
         let mut response = client
             .post(&self.url)
             .header(reqwest::header::CONTENT_TYPE, MEDIA_TYPE)
@@ -97,24 +103,22 @@ impl HttpBackend {
             .body(body.to_vec())
             .send()
             .await
-            .map_err(transport)?;
+            .map_err(|error| transport(&error))?;
 
         let status = response.status();
 
         // An announced length over the cap never needs the body at all.
         let announced = response.content_length();
-        if announced.is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
+        if announced.is_some_and(|length| length > cap) {
             return Err(oversize());
         }
 
-        // One byte past the cap tells "exactly at the cap" from "over it"; the
-        // reserve is the announced length when it is sane.
-        const LIMIT: usize = MAX_RESPONSE_BYTES + 1;
+        // The reserve is the announced length when it is sane.
         let reserve = announced.map_or(0, |length| {
             usize::try_from(length).unwrap_or(LIMIT).min(LIMIT)
         });
         let mut received = Vec::with_capacity(reserve);
-        while let Some(chunk) = response.chunk().await.map_err(transport)? {
+        while let Some(chunk) = response.chunk().await.map_err(|error| transport(&error))? {
             let room = LIMIT - received.len();
             received.extend_from_slice(&chunk[..room.min(chunk.len())]);
             if received.len() == LIMIT {
@@ -137,7 +141,7 @@ impl HttpBackend {
 }
 
 /// Fold a `reqwest` error into [`TsaError::Transport`].
-fn transport(error: reqwest::Error) -> TsaError {
+fn transport(error: &reqwest::Error) -> TsaError {
     TsaError::Transport(error.to_string())
 }
 
@@ -241,9 +245,11 @@ mod tests {
         assert_eq!(&text[..200], "a".repeat(200));
 
         // Exactly at the byte bound is not a cut; one byte more is.
-        assert_eq!(preview(&[b'a'; 511]), "a".repeat(200) + "…");
+        let mut cut = "a".repeat(200);
+        cut.push('…');
+        assert_eq!(preview(&[b'a'; 511]), cut);
         assert_eq!(preview(&[b'a'; 200]), "a".repeat(200));
-        assert_eq!(preview(&[b'a'; 201]), "a".repeat(200) + "…");
+        assert_eq!(preview(&[b'a'; 201]), cut);
     }
 
     #[test]

@@ -55,6 +55,10 @@ pub(crate) struct Pinned {
 /// The environment `install` reads its `--accept` values from, resolved.
 ///
 /// Run `git time install`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "wiring the hooks and pinning the anchors is one install flow; its steps are ordered"
+)]
 pub async fn run(directory: Option<std::path::PathBuf>, no_tsa: bool, accept: &[String]) -> Exit {
     let repo = match open(directory) {
         Ok(repo) => repo,
@@ -249,6 +253,10 @@ pub async fn run(directory: Option<std::path::PathBuf>, no_tsa: bool, accept: &[
 /// trailer block names for the id; both are keyed by id and empty on the paths
 /// that have neither. `command` is how the caller is invoked, for the line that
 /// tells a reader how to accept a refused root — not every caller has the flag.
+#[expect(
+    clippy::too_many_lines,
+    reason = "pin reads the existing key, fetches, compares and writes as one ordered flow"
+)]
 pub(crate) async fn pin(
     repo: &Repo,
     authority: &Authority,

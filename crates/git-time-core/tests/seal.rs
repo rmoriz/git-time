@@ -7,7 +7,7 @@
 //! fixture that was not issued for the seal at hand — except the one test that
 //! deliberately serves a token for a *different* imprint.
 //!
-//! The certificates are built for the older `openssl` a run may meet (LibreSSL,
+//! The certificates are built for the older `openssl` a run may meet (`LibreSSL`,
 //! OpenSSL 1.1.1) as well as a current one: `-sha256` and a named curve, because
 //! their defaults (SHA-1 signatures, explicit EC parameters) are outside what
 //! `webpki` verifies, a per-CA serial file because `-CAcreateserial` writes into
@@ -21,6 +21,10 @@
 #![allow(
     unsafe_code,
     reason = "the harness points the process environment at a temporary directory before any child runs"
+)]
+#![expect(
+    clippy::as_conversions,
+    reason = "test fixtures use fixed-width literals"
 )]
 
 use axum::Router;
@@ -45,12 +49,12 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-/// The granted FreeTSA response; used only where a token for another imprint is
+/// The granted `FreeTSA` response; used only where a token for another imprint is
 /// wanted.
 const GRANTED_OTHER: &[u8] = include_bytes!("fixtures/resp_granted_freetsa.tsr");
-/// The FreeTSA rejection; it refuses the request without needing a stub TSA.
+/// The `FreeTSA` rejection; it refuses the request without needing a stub TSA.
 const REJECTED: &[u8] = include_bytes!("fixtures/resp_rejected_freetsa.tsr");
-/// The pinned FreeTSA root, for the wrong-imprint test.
+/// The pinned `FreeTSA` root, for the wrong-imprint test.
 const FREETSA_ROOT: &str = include_str!("fixtures/freetsa_root.pem");
 
 const MESSAGE: &str = "seal me\n";
@@ -61,10 +65,9 @@ fn insulate() {
     ONCE.call_once(|| {
         // SAFETY: the only writer of these variables in the binary, run before
         // anything spawns git or gpg.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
-            std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
-        }
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null") };
+        // SAFETY: same single writer, still before anything spawns git or gpg.
+        unsafe { std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null") };
     });
 }
 
@@ -348,7 +351,7 @@ fn pstr(path: &Path) -> String {
 
 /// A per-authority serial file for `openssl x509 -CAserial`.
 ///
-/// LibreSSL's `-CAcreateserial` ignores the CA's directory and writes a bare
+/// `LibreSSL`'s `-CAcreateserial` ignores the CA's directory and writes a bare
 /// `.srl` into the shared temp directory, so parallel fixtures race on one file
 /// and occasionally read it half-written. Owning the path keeps them apart.
 fn serial(ca: &Path) -> String {
@@ -383,7 +386,7 @@ enum Mode {
     Grant,
     /// Answer with a granted-then-rejected response.
     Reject,
-    /// Answer with the FreeTSA fixture, a token for another imprint.
+    /// Answer with the `FreeTSA` fixture, a token for another imprint.
     WrongImprint,
 }
 
@@ -454,10 +457,7 @@ async fn handle(State(state): State<StubState>, _headers: HeaderMap, body: Bytes
     }
     match state.mode {
         Mode::Grant => {
-            let authority = state
-                .authority
-                .clone()
-                .expect("grant mode needs an authority");
+            let authority = state.authority.expect("grant mode needs an authority");
             let response = authority.mint(&body);
             ([(CONTENT_TYPE, "application/timestamp-response")], response).into_response()
         }
@@ -822,7 +822,7 @@ async fn no_answer_still_writes_a_block_of_failures() {
     assert_headers_preserved(&before, &after);
     let trailer = text(&after.pre_image(store::PREFIX).trailer.expect("trailer"));
     let block = block(&after);
-    assert!(block.tokens.is_empty());
+    assert_eq!(block.tokens, [] as [git_time_core::store::TokenRecord; 0]);
     assert_eq!(block.failures.len(), 2);
     let lines: Vec<&str> = trailer.lines().collect();
     assert_eq!(lines.len(), 4, "{trailer}");
@@ -917,7 +917,7 @@ async fn a_token_for_another_imprint_is_a_failure_not_a_token() {
 
     let (after, _) = read(&repo, &new_oid);
     let block = block(&after);
-    assert!(block.tokens.is_empty());
+    assert_eq!(block.tokens, [] as [git_time_core::store::TokenRecord; 0]);
     assert_eq!(block.failures.len(), 1);
 }
 
@@ -1554,10 +1554,7 @@ fn a_missing_anchor_is_recorded_per_authority_not_fatal() {
     let anchor = dir.path().join("anchor.pem");
     std::fs::write(&anchor, FREETSA_ROOT).expect("write anchor");
 
-    for (id, path) in [
-        ("good", anchor.clone()),
-        ("broken", PathBuf::from("/nope.pem")),
-    ] {
+    for (id, path) in [("good", anchor), ("broken", PathBuf::from("/nope.pem"))] {
         git(
             dir.path(),
             &[
@@ -1587,7 +1584,7 @@ fn a_missing_anchor_is_recorded_per_authority_not_fatal() {
 
 // --- signature ----------------------------------------------------------
 
-/// A throwaway OpenPGP key, generated once per test binary.
+/// A throwaway `OpenPGP` key, generated once per test binary.
 fn signing_key() -> &'static str {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(|| {

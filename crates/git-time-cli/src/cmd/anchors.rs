@@ -3,7 +3,7 @@
 //! or soon marker, because a rotation is only noticed where the choice is made.
 //!
 //! An anchor is only useful once it is pinned locally, so a preset
-//! public` writes one bundle per authority and prints its SHA-256 fingerprint for
+//! writes one bundle per authority and prints its SHA-256 fingerprint for
 //! a reader to compare against the authority's published value. A failed fetch is
 //! a warning, not an install failure: hooks are still worth wiring and `doctor`
 //! will name the missing bundle.
@@ -365,7 +365,7 @@ fn token_certificates(token: &[u8]) -> Result<Vec<Certificate>, String> {
         .iter()
         .filter_map(|choice| match choice {
             CertificateChoices::Certificate(certificate) => Some(certificate.clone()),
-            _ => None,
+            CertificateChoices::Other(_) => None,
         })
         .collect();
     if certificates.is_empty() {
@@ -530,7 +530,7 @@ pub(crate) fn parse_certificates(bytes: &[u8]) -> Vec<Certificate> {
             .iter()
             .filter_map(|choice| match choice {
                 CertificateChoices::Certificate(certificate) => Some(certificate.clone()),
-                _ => None,
+                CertificateChoices::Other(_) => None,
             })
             .collect();
         if !found.is_empty() {
@@ -622,7 +622,7 @@ pub struct Configured {
     /// The TSA id the anchor belongs to.
     pub id: String,
     /// The path exactly as configured.
-    pub configured: PathBuf,
+    pub literal: PathBuf,
     /// The path resolved the way `Policy::load` resolves it.
     pub path: PathBuf,
 }
@@ -648,7 +648,7 @@ pub fn configured(repo: &Repo) -> Result<Vec<Configured>, Exit> {
         anchors.push(Configured {
             id: id.to_owned(),
             path: resolve(repo, &configured),
-            configured,
+            literal: configured,
         });
     }
     anchors.sort_by(|left, right| left.id.cmp(&right.id));
@@ -714,6 +714,8 @@ pub fn resolve(repo: &Repo, path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use git_time_core::tsa::RawResponse;
 
@@ -873,6 +875,10 @@ mod tests {
 
     /// A token signed by a leaf below an intermediate, carrying both; `aia`
     /// becomes the intermediate's `caIssuers` URL. The root is not in the token.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the openssl invocations that build the chain read in execution order"
+    )]
     fn build_token(dir: &Path, aia: Option<&str>) -> Vec<u8> {
         let root_key = dir.join("root.key");
         let root_pem = dir.join("root.pem");
@@ -908,7 +914,8 @@ mod tests {
             "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n",
         );
         if let Some(aia) = aia {
-            intermediate.push_str(&format!("authorityInfoAccess=caIssuers;URI:{aia}\n"));
+            writeln!(intermediate, "authorityInfoAccess=caIssuers;URI:{aia}")
+                .expect("writing to a String cannot fail");
         }
         std::fs::write(&int_ext, intermediate).expect("write intermediate extensions");
         let int_serial = dir.join("int.srl");
@@ -1009,7 +1016,7 @@ mod tests {
         let root = build_root(dir.path());
         // The server answers with the root, which is what a CA's AIA target
         // serves; the intermediate in the token names its URL.
-        let (base, server) = serve(vec![(200, root.clone())]);
+        let (base, server) = serve(vec![(200, root)]);
         let token = build_token(dir.path(), Some(&format!("{base}root.der")));
 
         let pem = runtime()

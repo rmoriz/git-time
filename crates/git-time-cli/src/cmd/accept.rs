@@ -254,7 +254,12 @@ pub(crate) fn root_label(fingerprint: &str, expires: Option<&str>) -> String {
 ///
 /// Nothing is written unless the whole bundle parsed, so a broken fetch leaves
 /// the previous bundle untouched.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "the merge rules are one decision that reads top to bottom; splitting it would \
+              separate the refusal from the write it guards"
+)]
 pub(crate) fn apply(
     id: &str,
     path: &Path,
@@ -569,7 +574,7 @@ mod tests {
 
     use super::{Applied, apply, one_or_id, parse};
 
-    /// The FreeTSA fixture root and its published SHA-1, which is the spelling a
+    /// The `FreeTSA` fixture root and its published SHA-1, which is the spelling a
     /// first pin is put in: the payload `apply` is about does not matter here.
     const ROOT: &[u8] = include_bytes!("../../../git-time-core/tests/fixtures/freetsa_root.pem");
     const ROOT_SHA1: &str = "0B:93:07:6C:81:39:FA:2B:83:38:5F:78:28:D7:BE:75:73:40:D2:41";
@@ -579,6 +584,13 @@ mod tests {
             .expect("temp dir")
             .keep()
             .join(name)
+    }
+
+    /// A fingerprint nothing serves: 59 characters, a SHA-1's length.
+    fn unmatched_fingerprint() -> String {
+        let mut fingerprint = "00:".repeat(19);
+        fingerprint.push_str("00");
+        fingerprint
     }
 
     #[test]
@@ -641,7 +653,7 @@ mod tests {
     #[test]
     fn a_configured_value_that_matches_nothing_is_a_mismatch() {
         let path = scratch("acme.pem");
-        let expected = "00:".repeat(19) + "00";
+        let expected = unmatched_fingerprint();
         let applied = apply("acme", &path, ROOT, &[], &[], Some(&expected), None, true);
         match applied {
             Applied::Mismatch {
@@ -662,7 +674,7 @@ mod tests {
     #[test]
     fn an_accept_that_matches_nothing_is_a_mismatch() {
         let path = scratch("acme.pem");
-        let expected = "00:".repeat(19) + "00";
+        let expected = unmatched_fingerprint();
         match apply("acme", &path, ROOT, &[], &[], None, Some(&expected), true) {
             Applied::Mismatch {
                 expected: field,
@@ -681,7 +693,7 @@ mod tests {
     #[test]
     fn an_accept_that_matches_nothing_refuses_even_a_published_root() {
         let path = scratch("acme.pem");
-        let expected = "00:".repeat(19) + "00";
+        let expected = unmatched_fingerprint();
         let applied = apply(
             "acme",
             &path,
@@ -726,7 +738,7 @@ mod tests {
     #[test]
     fn an_accept_overrides_a_configured_value() {
         let path = scratch("acme.pem");
-        let expected = "00:".repeat(19) + "00";
+        let expected = unmatched_fingerprint();
         let applied = apply(
             "acme",
             &path,
