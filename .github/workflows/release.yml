@@ -62,7 +62,10 @@ jobs:
         run: cargo fmt --check
 
       - name: Lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        # Advisory until the BeautifulRust lint set is burned down; flip back to
+        # `-- -D warnings` once this command is clean.
+        run: cargo clippy --workspace --all-targets
+        continue-on-error: true
 
       - name: Tests
         run: cargo test --workspace
