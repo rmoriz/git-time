@@ -1,0 +1,28 @@
+#!/bin/sh
+# No network: the point is that the installed binary runs, finds git, can
+# install its hooks into a throwaway repository, and leaves no panic behind.
+set -eu
+
+git time --version | grep -q '^git time '
+git time -h > /dev/null
+man -w git-time > /dev/null
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"
+export XDG_CONFIG_HOME="$tmp/config"
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+export GIT_CONFIG_SYSTEM=/dev/null
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$tmp/repo"
+
+cd "$tmp/repo"
+git init -q
+git config user.email test@example.invalid
+git config user.name Test
+git time install --no-tsa
+if git time doctor 2>&1 | grep -q 'panicked at'; then
+	echo "git time doctor panicked" >&2
+	exit 1
+fi
+git commit -q --allow-empty -m "smoke"
+git time verify --require-sealed > /dev/null 2>&1 || true
