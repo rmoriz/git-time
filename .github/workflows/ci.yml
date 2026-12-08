@@ -13,6 +13,15 @@ name: CI
 # so it runs no compiler here. That also skips the check runs, so a branch
 # protected on them would wait on checks that never start; this repository pushes
 # straight to `main` and tolerates that. The tag build is a full run either way.
+#
+# The Linux jobs run on the repository's own runner (`ci100`), not on
+# `ubuntu-latest`. A self-hosted runner labelled `ubuntu-latest` does *not*
+# attract `runs-on: ubuntu-latest` — GitHub sends that to a hosted image since
+# mid-2025 — so the labels are spelled out in full. The price of that is that a
+# job queues while the runner is offline instead of falling back to hosted, and
+# that `pull_request` jobs execute the pull request's code on that machine: keep
+# "Require approval for outside collaborators" enabled in the repository's
+# Actions settings for this public repository.
 on:
   push:
     branches: ['**']
@@ -37,8 +46,8 @@ env:
 
 jobs:
   test:
-    name: test (ubuntu-latest)
-    runs-on: ubuntu-latest
+    name: test (linux)
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v7
 
@@ -72,7 +81,9 @@ jobs:
 
   deny:
     name: advisories, licenses, bans
-    runs-on: ubuntu-latest
+    # `cargo-deny-action` is a Docker action, so this job needs a working Docker
+    # daemon on the runner.
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v7
 
