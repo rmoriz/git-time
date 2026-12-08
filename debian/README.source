@@ -22,22 +22,33 @@ What blocks the archive
 
 Build-Depends is a target, not a description of sid. The librust-*-dev entries
 name the packages the lock's crates need once they exist, and the comment above
-the field names the ones that do not exist yet or are too old. The upload
-waits on:
+the field names the ones that are missing, too old, or outside the locked
+line's semver window. The upload waits on:
 
 - the sigstore family (sigstore-tsa, sigstore-types, sigstore-crypto), none of
   which is packaged;
 - cms, which upstream has only as a release candidate (0.3.0-rc.2);
-- newer base64, zstd and x509-cert than sid carries (0.22.1, 0.13.4 and 0.2.5
-  there, against 0.23.1, 0.14.5 and 0.3.1 in Cargo.lock).
+- newer (and semver-incompatible) base64, zstd and x509-cert than sid carries
+  (0.22.1, 0.13.4 and 0.2.5 there, against 0.23.1, 0.14.5 and 0.3.1 in
+  Cargo.lock).
 
 debian/missing-deps.txt is the generated inventory: one line per crate and
-locked version, with the sid version, the verdict (ok, old, missing) and
-whether a workspace member uses it directly. The verdict compares sid with the
-locked version, which is stricter than the manifests: an `old` line can be a
-patch-level difference that the archive build's `cargo update` resolves, while
-a crate in a different minor or major version (base64, zstd, x509-cert) is what
-actually fails resolution.
+locked version, with the sid version, the verdict and whether a workspace
+member uses it directly. The verdict has four values:
+
+- `ok`: sid offers a version at or above the locked one inside the same semver
+  window (the versions a caret requirement may resolve to);
+- `old`: sid offers a version inside that window, but below the locked one;
+- `incompatible`: sid offers the crate, but no version inside the window — a
+  new major, or for 0.x a new minor, cannot satisfy the locked line (base64
+  0.23, zstd 0.14, x509-cert 0.3, getrandom 0.2, ...);
+- `missing`: sid has no source package for the crate at all (cms and the
+  sigstore family).
+
+Only `ok` lines produce a librust-*-dev entry. `old` can be a patch-level
+difference that the archive build's `cargo update` resolves; `old`,
+`incompatible` and `missing` are all named in the comment block above
+Build-Depends.
 
 scripts/debian-deps.sh regenerates the inventory and prints the Build-Depends
 block to paste into debian/control. The header date comes from the suite
@@ -48,16 +59,20 @@ save the index and pass it:
     DEBIAN_SOURCES=/path/Sources.xz DEBIAN_RELEASE=/path/Release \
         scripts/debian-deps.sh
 
-DEBIAN_SOURCES accepts the compressed or the decompressed index; without
-DEBIAN_RELEASE the date falls back to the index or to `unknown`. The inventory
-covers every crate in Cargo.lock, and a lock is target independent: crates that
-only build for Windows, wasm or Android are in it too and are not ITP
-candidates for a Linux upload.
+DEBIAN_SOURCES accepts the index compressed as .xz, .gz or .bz2, or
+decompressed; without DEBIAN_RELEASE the date falls back to the index or to
+`unknown`. The script fails rather than write an inventory from an index it
+cannot read (empty, wrong component, not decompressed), and it checks every
+librust-*-dev name it emits against the index's `Binary:` fields, so the naming
+convention can never put a package that does not exist into control. The
+inventory covers every crate in Cargo.lock, and a lock is target independent:
+crates that only build for Windows, wasm or Android are in it too and are not
+ITP candidates for a Linux upload.
 
 The vendored build skips the archive dependency check with `dpkg-buildpackage
--d`, which scripts/build-deb.sh passes: the missing and old crates are named in
-control and would otherwise abort every build, while the vendored tree carries
-all of them.
+-d`, which scripts/build-deb.sh passes: the missing, old and incompatible
+crates are named in control and would otherwise abort every build, while the
+vendored tree carries all of them.
 
 Where this goes
 ---------------
