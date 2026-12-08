@@ -10,5 +10,6 @@ License: GPL-3.0-or-later
  version 3 can be found in /usr/share/common-licenses/GPL-3.
 Comment: A vendored build carries third-party crates that keep their own
  licences; their names, versions and licence texts are generated into
- /usr/share/doc/git-time/vendor-licenses (see debian/README.source). Those
- crates are not part of an archive build.
+ /usr/share/doc/git-time/vendor-licenses.gz (see debian/README.source), where
+ dh_compress gzips them as policy requires for documentation. Those crates are
+ not part of an archive build.

@@ -36,6 +36,7 @@ tar -C "$repo" -cf - \
 	cd "$build"
 	mkdir -p .cargo
 	cargo vendor vendor > .cargo/config.toml
+	scripts/vendor-licenses.sh vendor > debian/vendor-licenses
 	# One installable .deb per arch is the release asset. The automatic
 	# -dbgsym package would double every artifact, and outside an archive with
 	# a debug symbol server it is of no use to anyone.

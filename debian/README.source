@@ -1,3 +1,9 @@
 Two build modes live in debian/rules. A vendored build exists only in the copy
 scripts/build-deb.sh prepares under build/deb; the archive build has no vendor/
 and uses dh-rust. See debian/missing-deps.txt for what the archive still needs.
+
+The vendored build also runs scripts/vendor-licenses.sh over that vendor tree and
+installs the result as /usr/share/doc/git-time/vendor-licenses, which
+debian/copyright points at; dh_compress gzips it to vendor-licenses.gz like any
+other document. The file is generated, never committed, and absent from an
+archive build.

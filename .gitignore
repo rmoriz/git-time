@@ -3,3 +3,4 @@
 /dist-binaries
 /build
 /dist-deb
+/debian/vendor-licenses

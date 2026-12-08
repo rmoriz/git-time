@@ -28,3 +28,7 @@ override_dh_installdocs:
 
 override_dh_auto_install:
 	install -Dm755 target/release/git-time debian/git-time/usr/bin/git-time
+	if [ -f debian/vendor-licenses ]; then \
+		install -Dm644 debian/vendor-licenses \
+			debian/git-time/usr/share/doc/git-time/vendor-licenses; \
+	fi
