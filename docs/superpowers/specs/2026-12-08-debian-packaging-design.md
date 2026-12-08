@@ -168,7 +168,7 @@ debian/
   upstream/metadata       Repository, Bug-Submit, Archive
   source/format           3.0 (quilt)
   source/options          tar-ignore and extend-diff-ignore for build products
-  clean                   target/, vendor/, .cargo/, dist-deb/
+  clean                   target/, vendor/, .cargo/, build/, debian/vendor-licenses
   README.source           how the two modes work, what blocks the archive
   missing-deps.txt        generated inventory, one crate per line
   tests/control           autopkgtest: smoke, no network
@@ -265,14 +265,21 @@ override_dh_auto_install:
   are already hermetic (`GIT_CONFIG_GLOBAL=/dev/null`, temp `GNUPGHOME`,
   loopback stub TSAs); `Build-Depends` carries `git`, `gnupg`,
   `openssh-client`, `openssl` for them.
-- **autopkgtest** (`debian/tests/smoke`, `Restrictions: allow-stderr`):
-  `git time --version` prints the version; `git time -h` exits 0; `man -w
-  git-time` resolves; a temp `HOME` + temp repo + `git time install --no-tsa`
-  + `git time doctor` does not crash (exit status accepted either way, stderr
-  must not contain a panic).
+- **autopkgtest** (`debian/tests/smoke`, `Restrictions: allow-stderr`,
+  `Depends: git-time, git, man-db`): `git time --version` prints the version;
+  `git time -h` exits 0; `man -w git-time` resolves; in a temp `HOME` and temp
+  repo, `git time install --no-tsa` succeeds and `git time doctor --json`
+  reports a `hooks_dir` and `"post-commit": "ours"`. A `git commit` has to
+  print the hook's `rfc3161: sealed` line and the commit object has to carry
+  `X-RFC3161-Imprint:`; `git time verify --json` has to print a `verdict`.
+  The smoke therefore asserts the seal itself, not merely that the commands do
+  not crash.
 - **CI:** `lintian --fail-on error,warning` on the built `.deb`; overrides are
   added only with a reason, and the first lintian run decides which few are
-  needed.
+  needed. The job also asserts that
+  `/usr/share/doc/git-time/vendor-licenses.gz` is inside the `.deb`, then
+  installs it (`dpkg -i`) and runs `debian/tests/smoke` against the installed
+  package, so the autopkgtest is a gate rather than documentation.
 
 ### 8.6 CI
 
@@ -280,9 +287,10 @@ A new `debian` job in `.github/workflows/release.yml`:
 
 - `needs: [test]`, a matrix of `ubuntu-24.04` and `ubuntu-24.04-arm`, each with
   `container: debian:trixie` (the native arch image), installing `dpkg-dev`,
-  `debhelper`, `fakeroot`, `cmake`, `git`, `gnupg`, `openssh-client`,
+  `debhelper`, `fakeroot`, `cmake`, `git`, `gnupg`, `man-db`, `openssh-client`,
   `openssl`, `lintian`, `curl`, then rustup with the pinned toolchain, then
-  running `scripts/build-deb.sh`.
+  running `scripts/build-deb.sh` as an unprivileged `builder` user (root would
+  make one suite test fail).
 - Both jobs build natively (no QEMU, no cross-compile), so `arm64` costs one
   more runner and nothing else; `aws-lc-sys`'s C build stays a normal native
   build on each.
@@ -299,7 +307,8 @@ A new `debian` job in `.github/workflows/release.yml`:
 - `ubuntu-24.04-arm` is a GitHub-hosted runner for public repositories; if it
   is unavailable to this repository, the fallback is `debian:trixie` arm64
   under `docker/setup-qemu-action` on the x64 runner, roughly six times slower.
-  `debian/README.source` records which one shipped.
+  `debian/README.source` names the two runners and says which one the
+  published `.deb` was actually built on.
 
 ### 8.7 The archive track
 
@@ -370,8 +379,8 @@ release note says so, under a `## Notes` line as usual.
   `build/`, `dist-deb/` or `.cargo/` in either tarball (`tar-ignore` covers the
   orig, `extend-diff-ignore` the debian tarball).
 - `scripts/debian-deps.sh` run twice produces byte-identical output (given the
-  same index), so a diff means the archive moved; an empty index exits non-zero
-  and leaves the previous file intact.
+  same index), so a diff means the archive moved; an empty index or an empty
+  `Cargo.lock` exits non-zero and leaves the previous file intact.
 - The CI guard fails on an intentional mismatch between `Cargo.toml` and
   `debian/changelog`.
 

@@ -6,8 +6,9 @@
 # each crate Cargo.lock names has to exist in Debian at a usable version. This
 # script classifies every locked crate as ok, old, missing or incompatible,
 # which is what keeps the blockers named in debian/control honest as sid moves.
-# It fails rather than write an all-clear inventory from an index it cannot
-# read, and it refuses to emit a librust-*-dev name the index does not offer.
+# It fails rather than write an all-clear inventory from an index or a lock it
+# cannot read, and it refuses to emit a librust-*-dev name the index does not
+# offer.
 #
 # Usage:
 #   scripts/debian-deps.sh                          # fetch the sid index
@@ -93,6 +94,10 @@ fi
 # be checked against fact rather than against the naming convention.
 awk '
 function emit(line,   n, i, name) {
+	# A wrapped Binary: field continues with leading whitespace; left in place
+	# it becomes part of the first package name and the name check below
+	# rejects a valid index.
+	sub(/^ +/, "", line)
 	n = split(line, name, ", *")
 	for (i = 1; i <= n; i++)
 		if (name[i] != "") print name[i]
@@ -157,6 +162,14 @@ inpkg && /^version = / { version = $3; gsub(/"/, "", version); next }
 inpkg && /^source = / { foreign = 1; next }
 END { flush() }
 ' "$lockfile" > "$work/lock.tsv"
+
+# An empty or unparseable lock yields no crates; with no rows to classify, the
+# inventory would read "no blockers" and the run would look successful. It is
+# not: the lock is the input this script exists to read.
+if [ ! -s "$work/lock.tsv" ]; then
+	echo "debian-deps.sh: no registry crate in Cargo.lock; refusing to classify" >&2
+	exit 1
+fi
 
 # Compare the lock against the index and write the inventory. A crate name
 # resolves to the source package of that name or to a versioned sibling

@@ -3,4 +3,6 @@ tar-ignore = .cargo/*
 tar-ignore = target/*
 tar-ignore = build/*
 tar-ignore = dist-deb/*
-extend-diff-ignore = ^(?:\./)?(?:vendor|\.cargo|target|build|dist-deb)/
+tar-ignore = .superpowers/*
+tar-ignore = dist-binaries/*
+extend-diff-ignore = ^(?:\./)?(?:vendor|\.cargo|target|build|dist-deb|\.superpowers|dist-binaries)/

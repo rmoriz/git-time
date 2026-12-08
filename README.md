@@ -18,11 +18,12 @@ $ git commit -m "add entry point"             # the only command the user types
 $ git time verify                             # judges the evidence, gates CI
 ```
 
-Debian and Ubuntu users can install a `.deb` from the release assets instead. It is named
-`git-time_<version>-1_<arch>.deb`:
+Debian 13 (trixie) and its derivatives, and Ubuntu 24.04 or newer, can install a `.deb` from the
+release assets instead. The package needs `libc6` 2.39 or newer, and `amd64` and `arm64` are
+published, named `git-time_<version>-1_<arch>.deb`:
 
 ```console
-$ sudo apt install ./git-time_<version>-1_<arch>.deb   # take the exact filename from the release page
+$ sudo apt install ./git-time_*.deb   # run where you saved the downloaded file
 ```
 
 The package puts `git-time` in `/usr/bin`, so `git time` finds it, and it is built from the same

@@ -35,7 +35,11 @@ tar -C "$repo" -cf - \
 (
 	cd "$build"
 	mkdir -p .cargo
-	cargo vendor vendor > .cargo/config.toml
+	# --locked: vendor exactly the versions Cargo.lock names. Without it,
+	# `cargo vendor` may rewrite the lock and silently build against crates the
+	# lock never selected; the later `cargo build --locked` cannot notice,
+	# because the rewrite already happened here.
+	cargo vendor --locked vendor > .cargo/config.toml
 	scripts/vendor-licenses.sh vendor > debian/vendor-licenses
 	# One installable .deb per arch is the release asset. The automatic
 	# -dbgsym package would double every artifact, and outside an archive with

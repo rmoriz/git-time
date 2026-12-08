@@ -74,6 +74,17 @@ The vendored build skips the archive dependency check with `dpkg-buildpackage
 crates are named in control and would otherwise abort every build, while the
 vendored tree carries all of them.
 
+How CI builds it
+----------------
+
+`.github/workflows/release.yml` builds the `.deb` on two GitHub-hosted runners,
+`ubuntu-24.04` for amd64 and `ubuntu-24.04-arm` for arm64, each running the
+native `debian:trixie` container — no QEMU, no cross-compile. `ubuntu-24.04-arm`
+is hosted for public repositories; if it is ever unavailable, the fallback is
+`debian:trixie` arm64 under `docker/setup-qemu-action` on the x64 runner,
+roughly six times slower. If that fallback is used, or the runners move, this
+paragraph has to name the runner that actually built the published `.deb`.
+
 Where this goes
 ---------------
 

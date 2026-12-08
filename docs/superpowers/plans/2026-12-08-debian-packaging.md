@@ -222,10 +222,11 @@ docs/git-time.1
 
 `debian/clean`:
 ```
-target
-vendor
-.cargo
-build
+target/
+vendor/
+.cargo/
+build/
+debian/vendor-licenses
 ```
 
 `debian/source/format`:
@@ -240,6 +241,9 @@ tar-ignore = .cargo/*
 tar-ignore = target/*
 tar-ignore = build/*
 tar-ignore = dist-deb/*
+tar-ignore = .superpowers/*
+tar-ignore = dist-binaries/*
+extend-diff-ignore = ^(?:\./)?(?:vendor|\.cargo|target|build|dist-deb|\.superpowers|dist-binaries)/
 ```
 
 `debian/README.source` (a stub; Task 5 writes it fully):
@@ -300,6 +304,8 @@ Append to `.gitignore`:
 ```
 /build
 /dist-deb
+/vendor
+/.cargo
 ```
 
 - [ ] **Step 8: Build the `.deb` in a Debian 13 container**
@@ -850,8 +856,8 @@ After the `test` job:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates cmake curl debhelper dpkg-dev \
-            git gnupg lintian openssh-client openssl
+            build-essential ca-certificates cmake curl debhelper dpkg-dev fakeroot \
+            git gnupg lintian man-db openssh-client openssl
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
             sh -s -- -y --profile minimal --default-toolchain none
           "$HOME/.cargo/bin/rustup" toolchain install 1.100.0 \
@@ -863,6 +869,14 @@ After the `test` job:
 
       - name: Lint the .deb
         run: lintian --fail-on error,warning dist-deb/*.deb
+
+      - name: The vendored licences are in the package
+        run: dpkg-deb --fsys-tarfile dist-deb/*.deb | tar -t | grep -x '\./usr/share/doc/git-time/vendor-licenses\.gz' > /dev/null
+
+      - name: Install and smoke-test the package
+        run: |
+          dpkg -i dist-deb/*.deb
+          sh debian/tests/smoke
 
       - uses: actions/upload-artifact@v7
         with:
@@ -942,10 +956,12 @@ runs on every push so a missing bump fails the branch, not the tag."
 After the Quick start block, before the `git-time` on `PATH` paragraph:
 
 ````markdown
-Debian and Ubuntu users can install a `.deb` from the release assets instead:
+Debian 13 (trixie) and its derivatives, and Ubuntu 24.04 or newer, can install a `.deb` from the
+release assets instead. The package needs `libc6` 2.39 or newer, and `amd64` and `arm64` are
+published, named `git-time_<version>-1_<arch>.deb`:
 
 ```console
-$ sudo apt install ./git-time_0.3.1-1_amd64.deb
+$ sudo apt install ./git-time_*.deb   # run where you saved the downloaded file
 ```
 
 The package puts `git-time` in `/usr/bin`, so `git time` finds it. It is built

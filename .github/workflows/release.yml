@@ -108,7 +108,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates cmake curl debhelper dpkg-dev fakeroot \
-            git gnupg lintian openssh-client openssl
+            git gnupg lintian man-db openssh-client openssl
           useradd --create-home --user-group builder
           # The toolchain lives in the build user's home, and every later step
           # finds it through PATH; `su` keeps the caller's PATH, so the build
@@ -130,6 +130,22 @@ jobs:
 
       - name: Lint the .deb
         run: lintian --fail-on error,warning dist-deb/*.deb
+
+      # The vendored licences are a separate document from debian/copyright; if
+      # the file stops being installed, every check above stays green and the
+      # package ships a licence claim it no longer backs. `grep -x` without -q
+      # so the pipe drains: under pipefail, an early exit here would SIGPIPE
+      # `tar` and fail a matched pipe.
+      - name: The vendored licences are in the package
+        run: dpkg-deb --fsys-tarfile dist-deb/*.deb | tar -t | grep -x '\./usr/share/doc/git-time/vendor-licenses\.gz' > /dev/null
+
+      # The autopkgtest is a gate, not documentation: installing the .deb and
+      # running the same script is what proves the package works as installed,
+      # not only as built. man-db is what `man -w git-time` needs.
+      - name: Install and smoke-test the package
+        run: |
+          dpkg -i dist-deb/*.deb
+          sh debian/tests/smoke
 
       - uses: actions/upload-artifact@v7
         with:
