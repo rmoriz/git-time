@@ -2782,7 +2782,7 @@ fn the_version_line_names_the_provenance() {
         for part in [
             "git time ",
             "Copyright (C) 2026 Roland Moriz",
-            "GPL-2.0-only",
+            "GPL-3.0-or-later",
             "https://github.com/rmoriz/git-time",
         ] {
             assert!(stdout.contains(part), "{flag} lacks {part}: {stdout}");

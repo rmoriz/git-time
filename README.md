@@ -288,16 +288,20 @@ X-RFC3161-Token: ver=1; id=freetsa; …
 
 ## License
 
-GNU General Public License, version 2 only (GPL-2.0-only). See [LICENSE](LICENSE).
+GNU General Public License, version 3 or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
 
 ```
 Copyright (C) 2026 Roland Moriz
 
-This program is free software; you can redistribute it and/or modify it under
+This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
-Foundation; version 2 of the License.
+Foundation, either version 3 of the License, or (at your option) any later
+version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
 ```

@@ -68,8 +68,8 @@ use cmd::Exit;
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "\nCopyright (C) 2026 Roland Moriz\n",
-    "License GPL-2.0-only: GNU GPL version 2 \
-     <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>\n",
+    "License GPL-3.0-or-later: GNU GPL version 3 or later \
+     <https://www.gnu.org/licenses/gpl-3.0.html>\n",
     "No warranty, not even for merchantability or fitness for a particular purpose.\n",
     "https://github.com/rmoriz/git-time",
 );
