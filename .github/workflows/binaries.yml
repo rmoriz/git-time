@@ -124,7 +124,9 @@ jobs:
             prefix="$(brew --prefix openssl@3)"
           fi
           echo "$prefix/bin" >> "$GITHUB_PATH"
-          "$prefix/bin/openssl" version | grep -q '^OpenSSL 3'
+          # Not `grep -q`: under the runner's `pipefail` a grep that exits on
+          # the first match can give openssl a SIGPIPE and fail a matched pipe.
+          "$prefix/bin/openssl" version | grep '^OpenSSL 3' > /dev/null
 
       # Before the build, and after the OpenSSL swap: the tag is the only place
       # CI's removed macOS run can bite.

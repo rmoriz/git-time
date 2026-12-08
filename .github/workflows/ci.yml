@@ -70,6 +70,12 @@ jobs:
       - name: openssl is available
         run: openssl version
 
+      # A changelog nobody bumped still builds the same binary and the same
+      # suite result, so only the release would notice — after the tag, with a
+      # package named for the version before it.
+      - name: Debian changelog matches the manifest
+        run: scripts/check-debian-version.sh
+
       - name: Formatting
         run: cargo fmt --check
 

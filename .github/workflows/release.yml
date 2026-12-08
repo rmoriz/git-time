@@ -41,6 +41,12 @@ jobs:
             exit 1
           }
 
+      # The third statement about this release: the changelog is what names the
+      # .deb. Without this, a tag carrying an unbumped changelog publishes a
+      # package named for a different version than the tag.
+      - name: Changelog matches the manifest
+        run: scripts/check-debian-version.sh
+
   # A tag triggers nothing else (CI skips tags), so nothing makes the publish
   # wait for the suite: without this gate a failing suite still publishes.
   test:
@@ -67,6 +73,70 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+  # The vendored build needs the pinned compiler, not Debian's: Debian 13 ships
+  # 1.85.1 and the workspace needs 1.88. Both jobs run natively so the glibc
+  # baseline is Debian 13's on each architecture.
+  #
+  # The tools are installed before the checkout because `debian:trixie` has no
+  # git: checkout would otherwise download the repository as a tarball over the
+  # REST API instead of cloning it.
+  #
+  # The build runs as an unprivileged user, the way Debian's buildds run it: as
+  # root, four tests in `verify_cli` fail, because they assert what the tool
+  # does with a path it cannot write and root can write everywhere.
+  debian:
+    needs: [preflight, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:trixie
+      # A reaping init: two tests in the suite kill a `gpg-agent` and require it
+      # to be gone, and a container's default PID 1 (the runner's `tail`) never
+      # reaps the zombie that leaves behind.
+      options: --init
+    timeout-minutes: 30
+    steps:
+      - name: Install the packaging tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl debhelper dpkg-dev fakeroot \
+            git gnupg lintian openssh-client openssl
+          useradd --create-home --user-group builder
+          # The toolchain lives in the build user's home, and every later step
+          # finds it through PATH; `su` keeps the caller's PATH, so the build
+          # step needs nothing but `su builder -c`.
+          echo "/home/builder/.cargo/bin" >> "$GITHUB_PATH"
+          PATH="/home/builder/.cargo/bin:$PATH"
+          export PATH
+          su builder -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain none'
+          su builder -c 'rustup toolchain install 1.100.0 --profile minimal \
+            --component clippy --component rustfmt'
+
+      - uses: actions/checkout@v7
+
+      - name: Build the .deb
+        run: |
+          chown -R builder:builder .
+          su builder -c scripts/build-deb.sh
+
+      - name: Lint the .deb
+        run: lintian --fail-on error,warning dist-deb/*.deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: dist-deb/*.deb
+          if-no-files-found: error
+
   # The only place the four targets are built. The macOS job runs the suite
   # first and the publish below needs this job, so a tag tests macOS before it
   # publishes anything.
@@ -77,7 +147,7 @@ jobs:
       retention-days: 7
 
   release:
-    needs: [binaries, test]
+    needs: [binaries, debian, test]
     runs-on: [self-hosted, linux, x64]
     permissions:
       contents: write
@@ -90,26 +160,36 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # The build jobs stage bare binaries, so the release attaches exactly
-      # those: no archive and no checksum file to fetch alongside, one asset per
-      # target, named after it.
+      # The build jobs stage bare binaries and one .deb per architecture, so the
+      # release attaches exactly those: no archive and no checksum file to fetch
+      # alongside, one asset per target, named after it.
       - name: Check the assets
         run: |
           set -eu
           cd dist
           chmod +x git-time-*
-          # Four targets, and each one has to be an executable of this project,
-          # or the release goes out short.
-          test "$(ls git-time-* | wc -l)" -eq 4
+          # Four targets and two architectures, each counted on its own: the
+          # .deb names carry an underscore (`git-time_0.3.1-1_amd64.deb`), so one
+          # glob over `git-time-*` would have counted the binaries only.
+          test "$(find . -maxdepth 1 -name 'git-time-*' -type f ! -name '*.deb' | wc -l)" -eq 4
           for binary in git-time-*; do
+            case "$binary" in *.deb) continue ;; esac
             test -s "$binary"
-            file "$binary" | grep -Eq 'Mach-O|ELF'
+            # Not `grep -q`: under `pipefail` a grep that exits on the first
+            # match can give the writer a SIGPIPE and fail a matched pipe.
+            file "$binary" | grep -E 'Mach-O|ELF' > /dev/null
+          done
+          test "$(find . -maxdepth 1 -name 'git-time_*.deb' | wc -l)" -eq 2
+          for deb in git-time_*.deb; do
+            file "$deb" | grep 'Debian binary package' > /dev/null
           done
           ls -l
 
       - name: Publish the release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/git-time-*
+          files: |
+            dist/git-time-*
+            dist/git-time_*.deb
           fail_on_unmatched_files: true
           generate_release_notes: true
