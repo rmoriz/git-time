@@ -1,4 +1,4 @@
-target
-vendor
-.cargo
-build
+target/
+vendor/
+.cargo/
+build/

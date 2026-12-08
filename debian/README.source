@@ -1,9 +1,84 @@
-Two build modes live in debian/rules. A vendored build exists only in the copy
-scripts/build-deb.sh prepares under build/deb; the archive build has no vendor/
-and uses dh-rust. See debian/missing-deps.txt for what the archive still needs.
+Two build modes
+---------------
 
-The vendored build also runs scripts/vendor-licenses.sh over that vendor tree and
-installs the result as /usr/share/doc/git-time/vendor-licenses; dh_compress then
-turns it into vendor-licenses.gz, the name debian/copyright uses. Compressing a
-document that size is what policy recommends. The file is generated, never
-committed, and absent from an archive build.
+debian/rules has two modes and one tree. A checkout has no vendor/ and no
+.cargo/, so a `dpkg-buildpackage` run by hand — and any build from a source
+package — is the archive mode: dh-rust's rust sequence prepares
+debian/cargo_registry from /usr/share/cargo/registry, and cargo builds against
+the librust-*-dev packages named in Build-Depends. The binary crate is called
+git-time-cli, so the binary stanza carries X-Cargo-Crates to point dh-rust at
+it.
+
+The vendored mode exists only in the copy scripts/build-deb.sh prepares under
+build/deb: it runs `cargo vendor`, writes .cargo/config.toml, and builds with
+--offline. vendor/ is a build product; it is never committed, never shipped in
+a source package (debian/source/options also drops it from the tarball), and
+`debian/rules clean` removes it — the trailing slash in debian/clean is what
+makes dh_clean delete a directory instead of failing on it, so a hand-made
+vendor/ in a checkout does not survive a clean. .cargo/ is removed the same way.
+
+What blocks the archive
+-----------------------
+
+Build-Depends is a target, not a description of sid. The librust-*-dev entries
+name the packages the lock's crates need once they exist, and the comment above
+the field names the ones that do not exist yet or are too old. The upload
+waits on:
+
+- the sigstore family (sigstore-tsa, sigstore-types, sigstore-crypto), none of
+  which is packaged;
+- cms, which upstream has only as a release candidate (0.3.0-rc.2);
+- newer base64, zstd and x509-cert than sid carries (0.22.1, 0.13.4 and 0.2.5
+  there, against 0.23.1, 0.14.5 and 0.3.1 in Cargo.lock).
+
+debian/missing-deps.txt is the generated inventory: one line per crate and
+locked version, with the sid version, the verdict (ok, old, missing) and
+whether a workspace member uses it directly. The verdict compares sid with the
+locked version, which is stricter than the manifests: an `old` line can be a
+patch-level difference that the archive build's `cargo update` resolves, while
+a crate in a different minor or major version (base64, zstd, x509-cert) is what
+actually fails resolution.
+
+scripts/debian-deps.sh regenerates the inventory and prints the Build-Depends
+block to paste into debian/control. The header date comes from the suite
+Release file that published the index, never from the clock, so the same index
+produces the same bytes and a diff means the archive moved. For an offline run,
+save the index and pass it:
+
+    DEBIAN_SOURCES=/path/Sources.xz DEBIAN_RELEASE=/path/Release \
+        scripts/debian-deps.sh
+
+DEBIAN_SOURCES accepts the compressed or the decompressed index; without
+DEBIAN_RELEASE the date falls back to the index or to `unknown`. The inventory
+covers every crate in Cargo.lock, and a lock is target independent: crates that
+only build for Windows, wasm or Android are in it too and are not ITP
+candidates for a Linux upload.
+
+The vendored build skips the archive dependency check with `dpkg-buildpackage
+-d`, which scripts/build-deb.sh passes: the missing and old crates are named in
+control and would otherwise abort every build, while the vendored tree carries
+all of them.
+
+Where this goes
+---------------
+
+Nothing is filed yet. The sequence is an ITP (intent to package) bug against
+the wnpp pseudo-package for git-time, ITPs for each missing crate in the
+inventory (the sigstore family, cms, and the version bumps), and then an RFS
+(request for sponsorship) to debian-mentors with the debian/ tree and a built
+.deb. The archive package is pending those dependencies; this tree is
+deliberately shaped like it in the meantime.
+
+debian/watch follows the GitHub tag archives, which is what upstream publishes
+today. A checksummed source tarball uploaded as a release asset — the cleaner
+provenance story — is a later addition: it changes the release asset set and
+the counts the release workflow asserts.
+
+Vendored licences
+-----------------
+
+The vendored build also runs scripts/vendor-licenses.sh over that vendor tree
+and installs the result as /usr/share/doc/git-time/vendor-licenses; dh_compress
+then turns it into vendor-licenses.gz, the name debian/copyright uses.
+Compressing a document that size is what policy recommends. The file is
+generated, never committed, and absent from an archive build.
