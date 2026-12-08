@@ -642,7 +642,7 @@ for a panic, which is what a packaging regression would show as."
 
 **Interfaces:**
 - Consumes: `Cargo.lock`, the sid `Sources` index.
-- Produces: `scripts/debian-deps.sh` writing `debian/missing-deps.txt` and printing a `Build-Depends` block; the archive-mode branch of `debian/rules` that Task 6 ships.
+- Produces: `scripts/debian-deps.sh` writing `debian/missing-deps.txt` and printing a `Build-Depends` block; the archive-mode branch of `debian/rules` that Task 6 ships. The inventory classifies each crate as `ok`, `old`, `incompatible` or `missing` and fails closed on an index it cannot read.
 
 - [ ] **Step 1: Read what dh-rust actually provides**
 
@@ -659,13 +659,14 @@ Decide, per the spec: keep `dh $@ --with rust` if the sequence prepares `/usr/sh
 
 It reads `Cargo.lock` and the sid sources index, and writes `debian/missing-deps.txt` plus a `Build-Depends` block on stdout:
 
-- index: `curl -fsSL https://deb.debian.org/debian/dists/sid/main/source/Sources.xz | xz -dc`, or `$DEBIAN_SOURCES` when set (for tests and offline runs);
-- map source packages `rust-<crate>` to crate names with
+- index: `curl -fsSL https://deb.debian.org/debian/dists/sid/main/source/Sources.xz`, or `$DEBIAN_SOURCES` pointing at a `.xz`, `.gz`, `.bz2` or plain file (tests and offline runs). Reject any input that decompresses to nothing or parses to zero `rust-*` source packages, before anything is written;
+- map source packages `rust-<crate>` (and their `rust-<crate>-<semver>` siblings) to crate names with
   `awk '/^Package: /{p=$2} /^Version: /{if (p ~ /^rust-/) print substr(p,6)"\t"$2}'`, sorted;
+- collect the index's `Binary:` names too, so every emitted `librust-*-dev` is one the archive actually offers (drop the leading space on continuation lines);
 - lock list: `awk '/^name = /{n=$3} /^version = /{print n"\t"$3}' Cargo.lock | tr -d '"' | sort -u`, underscores mapped to dashes;
-- a crate whose name is absent (allowing a `-<semver>` suffix in the Debian name) is `missing`; one present at a lower base version is `old`; otherwise `ok`;
-- `debian/missing-deps.txt` header line carries the index's own `Date:` field (not `date`), so the same index gives byte-identical output;
-- stdout ends with a copy-pasteable block, `librust-<name>-dev` for every `ok` crate in lock order, comma-separated, wrapped at 78 columns, and `#` lines naming the `missing` and `old` crates.
+- a crate whose name is absent (allowing a `-<semver>` suffix in the Debian name) is `missing`; present at a lower base version is `old`; present but with no candidate inside the locked line's semver window is `incompatible`; otherwise `ok`;
+- `debian/missing-deps.txt` header line carries the index's own date (the `Release` file's `Date:` when the index has none, then the index's, then `unknown`), so the same index gives byte-identical output and no clock is read;
+- stdout ends with a copy-pasteable block, `librust-<name>-dev` for every `ok` crate in lock order, comma-separated, wrapped at 78 columns, and `#` lines naming the `missing`, `old` and `incompatible` crates.
 
 - [ ] **Step 3: Generate and inspect the inventory**
 
@@ -700,7 +701,7 @@ Repository-Browse: https://github.com/rmoriz/git-time
 
 - [ ] **Step 5: Paste the generated `Build-Depends` into `debian/control`**
 
-Keep the source stanza's other fields; add `dh-rust` to the list. Leave the `#` comment lines from the script in place above the `librust-*` entries, naming the missing and old crates, so the file states why an archive build is blocked.
+Keep the source stanza's other fields; add `dh-rust`, `pkg-config` and `X-Cargo-Crates: git-time-cli` (dh-rust cannot pick a default crate in a workspace without it). Leave the `#` comment lines from the script in place above the `librust-*` entries, naming the missing, old and incompatible crates, so the file states why an archive build is blocked.
 
 - [ ] **Step 6: Write `debian/README.source`**
 
@@ -733,15 +734,21 @@ a missing rules target or a configure error before it.
 docker run --rm -v "$PWD:/src:ro" debian:trixie bash -ceu '
   apt-get update >/dev/null && apt-get install -y --no-install-recommends dpkg-dev debhelper devscripts xz-utils ca-certificates curl
   cp -a /src /work && cd /work && rm -rf .git
+  # 3.0 (quilt) needs an orig tarball; build the realistic one first, as a
+  # maintainer would from upstream, instead of letting dpkg-source guess.
+  tar -C /work -cf /tmp/orig.tar --exclude=./debian .
+  gzip -9c /tmp/orig.tar > ../git-time_0.3.1.orig.tar.gz
   mkdir -p vendor && touch vendor/placeholder && mkdir -p .cargo target build dist-deb
-  dpkg-buildpackage -S -us -uc >/dev/null 2>&1 || dpkg-source -b . >/dev/null
-  if tar -tf ../git-time_*.orig.tar.* | grep -E "(^|/)(vendor|target|build|dist-deb|\.cargo)/"; then
-    echo "build products leaked into the source package" >&2; exit 1
+  dpkg-buildpackage -S -d -us -uc >/dev/null
+  if tar -tf ../git-time_0.3.1-1.debian.tar.* | grep -E "(^|/)(vendor|target|build|dist-deb|\.cargo)/"; then
+    echo "build products leaked into the debian tarball" >&2; exit 1
   fi
-  uscan --no-download --report
+  # uscan exits 1 when there is nothing newer, which is success here.
+  if uscan --no-download --report; then :; else test $? -eq 1; fi
 '
 ```
-Expected: no build-product path in the tarball, and `uscan` exits 0 reporting the current version.
+Expected: no build-product path in the debian tarball, and `uscan` either reports
+the current version (exit 0) or exits 1 meaning "no newer upstream version".
 
 - [ ] **Step 9: Commit**
 
