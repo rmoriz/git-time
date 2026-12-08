@@ -342,8 +342,8 @@ installs the result as `/usr/share/doc/git-time/vendor-licenses`, which `dh_comp
 never committed, dropped from the source tarball, removed by `debian/rules clean`.
 
 The archive upload is blocked, not merely untested. `debian/missing-deps.txt` is the generated
-inventory: one line per crate in `Cargo.lock` with the sid version, the verdict and whether a
-workspace member uses it directly, each line in one of four verdicts — `ok`, `old`,
+inventory: one line per locked crate version with its sid version, the verdict and whether a
+workspace member needs it directly, each line in one of four verdicts — `ok`, `old`,
 `incompatible` (sid has the crate but no version inside the locked semver window) and `missing`
 (no source package at all). Only `ok` lines become `librust-*-dev` entries. `scripts/debian-deps.sh`
 regenerates the inventory and prints the `Build-Depends` block; the header date comes from the

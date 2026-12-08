@@ -83,10 +83,11 @@ The version lives in `[workspace.package]` in the root `Cargo.toml`, and `git-ti
 path dependency to it — a bump that misses that crate does not build. A release is one commit
 carrying: both manifests, `Cargo.lock`, the `debian/changelog` entry whose base version is the new
 one (`0.4.0-1` for a `0.4.0` bump — `scripts/check-debian-version.sh` refuses a mismatch on every
-push), the `docs/git-time.1` `.TH` date and version, the README's `VERSION=` snippet, the test
-count in `AGENTS.md`, and a `## Release notes (vX.Y.Z)` section above the previous one in
-`docs/STATUS.md`. `git time --version` and the man page have to agree with the tag, because the
-workflow's preflight refuses a disagreement in seconds and nothing downstream would notice.
+push that touches a manifest or `debian/`), the `docs/git-time.1` `.TH` date and version, the
+README's `VERSION=` snippet, the test count in `AGENTS.md`, and a `## Release notes (vX.Y.Z)`
+section above the previous one in `docs/STATUS.md`. `git time --version` and the man page have to
+agree with the tag, because the workflow's preflight refuses a disagreement in seconds and nothing
+downstream would notice.
 
 Then tag annotated, not lightweight (`git tag -a -m "git-time X.Y.Z"`), push `main` first and the
 tag second. The workflow runs fmt, clippy and the suite, builds the four targets and the two `.deb`s
