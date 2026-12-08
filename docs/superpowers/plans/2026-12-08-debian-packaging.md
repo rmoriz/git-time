@@ -174,6 +174,9 @@ Comment: A vendored build carries third-party crates that keep their own
  crates are not part of an archive build.
 ```
 
+Task 3 replaces this `Comment:` with the machine-readable `Files: vendor/*`
+stanza, so this interim text is deliberately provisional.
+
 - [ ] **Step 4: Write `debian/rules` (tab-indented recipes)**
 
 ```make
@@ -503,7 +506,10 @@ Expected: exit 0, and the packaged file contains `Apache-2.0`.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add .gitignore debian/rules scripts/build-deb.sh scripts/vendor-licenses.sh
+git add .gitignore debian/rules debian/copyright debian/README.source \
+  scripts/build-deb.sh scripts/vendor-licenses.sh \
+  docs/superpowers/specs/2026-12-08-debian-packaging-design.md \
+  docs/superpowers/plans/2026-12-08-debian-packaging.md
 git commit -m "deb: list the vendored crates and their licences in the package
 
 A vendored binary carries Apache-2.0, MIT and ISC code next to the GPLv3 first
