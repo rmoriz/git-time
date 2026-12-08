@@ -170,7 +170,7 @@ License: GPL-3.0-or-later
  version 3 can be found in /usr/share/common-licenses/GPL-3.
 Comment: A vendored build carries third-party crates that keep their own
  licences; their names, versions and licence texts are generated into
- /usr/share/doc/git-time/vendor-licenses (see debian/README.source). Those
+ /usr/share/doc/git-time/vendor-licenses.gz (see debian/README.source). Those
  crates are not part of an archive build.
 ```
 
@@ -397,11 +397,15 @@ so the vendor tree survives until dh_auto_build."
 - Create: `scripts/vendor-licenses.sh`
 - Modify: `scripts/build-deb.sh` (generate `debian/vendor-licenses` after vendoring)
 - Modify: `debian/rules` (install it when present)
+- Modify: `debian/copyright` (the `Files: docs/*` stanza and the `Files: vendor/*`
+  stanza naming the local licence `vendored`, as design §8.4 asks; replaces the
+  `Comment:` Task 2 wrote)
+- Modify: `debian/README.source`
 - Modify: `.gitignore`
 
 **Interfaces:**
 - Consumes: `vendor/` as produced by `cargo vendor` in Task 2's script.
-- Produces: `scripts/vendor-licenses.sh <vendor-dir>` writing a plain-text list to stdout; `debian/vendor-licenses` installed at `/usr/share/doc/git-time/vendor-licenses`.
+- Produces: `scripts/vendor-licenses.sh <vendor-dir>` writing a plain-text list to stdout; `debian/vendor-licenses` installed at `/usr/share/doc/git-time/vendor-licenses`, which `dh_compress` ships as `/usr/share/doc/git-time/vendor-licenses.gz`.
 
 - [ ] **Step 1: Write `scripts/vendor-licenses.sh`**
 
@@ -489,7 +493,8 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist-deb:/out" debian:trixie bash -ce
   cp -a /src /build && cd /build && export PATH="$HOME/.cargo/bin:$PATH"
   scripts/build-deb.sh >/dev/null
   dpkg-deb --fsys-tarfile dist-deb/git-time_*.deb |
-    tar -xO ./usr/share/doc/git-time/vendor-licenses | grep -q "Apache-2.0"
+    tar -xO ./usr/share/doc/git-time/vendor-licenses.gz |
+    gzip -dc | grep -q "Apache-2.0"
   cp dist-deb/*.deb /out/
 '
 ```

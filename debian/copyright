@@ -6,10 +6,23 @@ Source: https://github.com/rmoriz/git-time
 Files: *
 Copyright: 2026 Roland Moriz
 License: GPL-3.0-or-later
+
+Files: docs/*
+Copyright: 2026 Roland Moriz
+License: GPL-3.0-or-later
+
+Files: vendor/*
+Copyright: the respective authors of each vendored crate
+License: vendored
+
+License: GPL-3.0-or-later
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in /usr/share/common-licenses/GPL-3.
-Comment: A vendored build carries third-party crates that keep their own
- licences; their names, versions and licence texts are generated into
- /usr/share/doc/git-time/vendor-licenses.gz (see debian/README.source), where
- dh_compress gzips them as policy requires for documentation. Those crates are
- not part of an archive build.
+
+License: vendored
+ The crates under vendor/ keep their own licences and are not relicensed by
+ this package. A vendored build generates their names, versions and licence
+ texts into /usr/share/doc/git-time/vendor-licenses, which dh_compress ships
+ as vendor-licenses.gz, compression being what policy recommends for
+ documentation. An archive build has no vendor/ and ships neither the crates
+ nor this file.

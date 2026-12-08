@@ -243,14 +243,17 @@ override_dh_auto_install:
 - `debian/copyright` is DEP-5: `Files: *` → `GPL-3.0-or-later`, `Copyright:
   2026 Roland Moriz`, with the licence text referenced from
   `/usr/share/common-licenses/GPL-3` rather than pasted; `Files: docs/*` same;
-  a final stanza for `vendor/*` whose `License` is a pointer to
-  `vendor-licenses`, not a licence claim. After 6.1 there is no GPL/Apache
+  a final stanza for `vendor/*` naming the local licence `vendored`, which its
+  own `License: vendored` paragraph defines: the crates keep their own
+  licences, and the paragraph gives the path of their texts in the package.
+  That is attribution, not a licence claim. After 6.1 there is no GPL/Apache
   conflict left to explain, so the file states the licence and stops.
 - `scripts/vendor-licenses.sh` walks `vendor/`, and for every
   `vendor/<crate>/` writes the crate name, version, `license` field from its
   `Cargo.toml` and the text of any `LICENSE*` file it finds, into
   `debian/vendor-licenses`. `debian/rules` installs it as
-  `/usr/share/doc/git-time/vendor-licenses` when it exists.
+  `/usr/share/doc/git-time/vendor-licenses` when it exists, and `dh_compress`
+  ships that document as `/usr/share/doc/git-time/vendor-licenses.gz`.
 - The archive build has no vendor tree, so the file is absent there and the
   stanza never applies.
 
