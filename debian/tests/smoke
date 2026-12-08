@@ -1,11 +1,17 @@
 #!/bin/sh
 # No network: the point is that the installed binary runs, finds git, can
-# install its hooks into a throwaway repository, and leaves no panic behind.
+# install its hooks into a throwaway repository, seals a commit, and leaves no
+# panic behind.
 set -eu
 
-git time --version | grep -q '^git time '
-git time -h > /dev/null
-man -w git-time > /dev/null
+fail() {
+	echo "smoke: $*" >&2
+	exit 1
+}
+
+git time --version | grep -q '^git time ' || fail "git time --version does not identify the tool"
+git time -h > /dev/null || fail "git time -h failed"
+man -w git-time > /dev/null || fail "man -w git-time found no page"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -19,10 +25,26 @@ cd "$tmp/repo"
 git init -q
 git config user.email test@example.invalid
 git config user.name Test
-git time install --no-tsa
-if git time doctor 2>&1 | grep -q 'panicked at'; then
-	echo "git time doctor panicked" >&2
-	exit 1
-fi
-git commit -q --allow-empty -m "smoke"
-git time verify --require-sealed > /dev/null 2>&1 || true
+git time install --no-tsa > /dev/null || fail "git time install failed"
+
+# The subcommand has to exist and describe this repository. Its exit status is
+# not the property: a repository with no TSA configured is a reported problem,
+# not a broken install.
+doctor=$(git time doctor --json 2>/dev/null || true)
+printf '%s\n' "$doctor" | grep -q '"hooks_dir"' || fail "doctor --json printed no report"
+printf '%s\n' "$doctor" | grep -q '"post-commit": "ours"' ||
+	fail "doctor does not see the installed post-commit hook"
+
+# git commit swallows a failing post-commit hook, so the seal is asserted from
+# what the hook printed and from the trailer it wrote into the object.
+out=$(git commit --allow-empty -m smoke 2>&1) || fail "git commit failed"
+case $out in
+*"rfc3161: sealed "*) ;;
+*) fail "the post-commit hook did not seal the commit: $out" ;;
+esac
+git cat-file commit HEAD | grep -q '^X-RFC3161-Imprint: ' ||
+	fail "the sealed commit carries no imprint trailer"
+
+# With no TSA the verdict is `none`, but the commit has to be judged at all.
+git time verify --json 2>/dev/null | grep -q '"verdict"' ||
+	fail "verify --json printed no verdict"
