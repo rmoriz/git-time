@@ -270,9 +270,14 @@ fn hash_commit_reports_an_object_git_refuses() {
 
     let error = repo
         .hash_commit(broken.as_bytes())
-        .expect_err("fsck rejects a commit without a tree");
-    assert!(matches!(error, RepoError::Git { .. }), "{error:?}");
-    assert!(error.to_string().contains("fsck"), "{error}");
+        .expect_err("git rejects a commit without a tree");
+    let RepoError::Git { stderr, .. } = error else {
+        panic!("expected Git, got {error:?}");
+    };
+    // The sentence is git's and moves between releases ("object fails fsck" on
+    // 2.56, "bogus commit object" on 2.39), so assert that the refusal carried
+    // git's own diagnostic rather than a particular wording.
+    assert!(!stderr.trim().is_empty(), "{stderr}");
 }
 
 #[test]
@@ -326,11 +331,13 @@ fn write_commit_reports_an_object_git_refuses() {
 
     let error = repo
         .write_commit(broken.as_bytes())
-        .expect_err("fsck rejects a commit without a tree");
+        .expect_err("git rejects a commit without a tree");
     let RepoError::Rejected(stderr) = error else {
         panic!("expected Rejected, got {error:?}");
     };
-    assert!(stderr.contains("fsck"), "{stderr}");
+    // As in `hash_commit_reports_an_object_git_refuses`: the wording belongs to
+    // git and differs across releases.
+    assert!(!stderr.trim().is_empty(), "{stderr}");
 }
 
 // --- CAS ref move --------------------------------------------------------

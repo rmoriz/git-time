@@ -377,7 +377,8 @@ impl Repo {
 
     /// Write `bytes` as a commit object and return its id.
     ///
-    /// `hash-object` runs git's fsck over the object, so a rebuild git would not
+    /// `hash-object` validates the object before storing it — fsck on current
+    /// git, the object parser on older releases — so a rebuild git would not
     /// accept fails here, with git's stderr as [`RepoError::Rejected`].
     ///
     /// That check is best-effort: fsck obeys the user's configuration, and
@@ -405,7 +406,8 @@ impl Repo {
     ///
     /// No `-w`, so nothing reaches the object database: this is how a field that
     /// names the object can be filled in before it is known whether a rewrite is
-    /// even written. git's fsck still runs, so an object it would refuse is
+    /// even written. git still validates it here (fsck on current git, the
+    /// object parser on older releases), so an object it would refuse is
     /// reported here too.
     ///
     /// # Errors
@@ -605,7 +607,8 @@ pub enum RepoError {
     /// The object exists but is not a commit: a blob, a tree, an annotated tag.
     #[error("object {0} is not a commit")]
     NotACommit(String),
-    /// git refused to store the object, usually in fsck.
+    /// git refused the object: its fsck on current git, its object parser on
+    /// older releases.
     #[error("git refused the object: {0}")]
     Rejected(String),
     /// A stored object could not be parsed.
