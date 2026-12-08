@@ -47,12 +47,17 @@ queried in parallel and verified locally before they are stored inside the commi
 ## Working in this repo
 
 ```sh
-cargo test --offline                     # 745 tests + 1 ignored live test
+cargo test --offline                     # 747 tests + 1 ignored live test
 cargo clippy --offline --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 cargo deny check                         # advisories, licenses, bans, sources
 cargo test -p git-time-cli --test live_tsa -- --ignored --nocapture   # real TSA, needs network
+scripts/build-deb.sh                     # in a Debian container; writes dist-deb/
 ```
+
+- `scripts/build-deb.sh` needs `dpkg-buildpackage` and `cargo`, so run it in a Debian container; it
+  vendors a copy of the tree under `build/deb` and leaves the `.deb` in `dist-deb/`. CI does this
+  on a tag for amd64 and arm64, and `debian/README.source` explains the two build modes.
 
 - Build `--offline` when the sandbox blocks egress; the dependency set is in `Cargo.lock` and the
   local cargo cache is usually primed. A per-process firewall (Lulu and similar) can block the
@@ -76,14 +81,16 @@ cargo test -p git-time-cli --test live_tsa -- --ignored --nocapture   # real TSA
 
 The version lives in `[workspace.package]` in the root `Cargo.toml`, and `git-time-cli` pins the
 path dependency to it — a bump that misses that crate does not build. A release is one commit
-carrying: both manifests, `Cargo.lock`, the `docs/git-time.1` `.TH` date and version, the README's
-`VERSION=` snippet, the test count in `AGENTS.md`, and a `## Release notes (vX.Y.Z)` section above
-the previous one in `docs/STATUS.md`. `git time --version` and the man page have to agree with the
-tag, because the workflow's preflight refuses a disagreement in seconds and nothing downstream
-would notice.
+carrying: both manifests, `Cargo.lock`, the `debian/changelog` entry whose base version is the new
+one (`0.4.0-1` for a `0.4.0` bump — `scripts/check-debian-version.sh` refuses a mismatch on every
+push), the `docs/git-time.1` `.TH` date and version, the README's `VERSION=` snippet, the test
+count in `AGENTS.md`, and a `## Release notes (vX.Y.Z)` section above the previous one in
+`docs/STATUS.md`. `git time --version` and the man page have to agree with the tag, because the
+workflow's preflight refuses a disagreement in seconds and nothing downstream would notice.
 
 Then tag annotated, not lightweight (`git tag -a -m "git-time X.Y.Z"`), push `main` first and the
-tag second. The workflow runs fmt, clippy and the suite, builds the four targets and publishes with
+tag second. The workflow runs fmt, clippy and the suite, builds the four targets and the two `.deb`s
+(amd64 and arm64, from the same tag, via the vendored path), and publishes with
 `generate_release_notes: true`.
 
 That auto body is a changelog link and nothing else, so **the release body is set by hand once the

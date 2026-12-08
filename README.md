@@ -18,6 +18,20 @@ $ git commit -m "add entry point"             # the only command the user types
 $ git time verify                             # judges the evidence, gates CI
 ```
 
+Debian and Ubuntu users can install a `.deb` from the release assets instead. The name carries the
+release's version, a Debian revision and the architecture, so the example below is the one this
+tree's version would produce:
+
+```console
+$ sudo apt install ./git-time_0.3.1-1_amd64.deb
+```
+
+The package puts `git-time` in `/usr/bin`, so `git time` finds it, and it is built from the same
+tag as the bare binaries. No `.deb` exists for v0.3.1: the release workflow builds it only on a
+tag, so the first one appears with the next tag and carries that tag's version in place of the one
+shown here. A package in the Debian archive is not available yet either: it waits on the sigstore
+crate family and a released `cms`.
+
 `cargo install` without `--path` needs the crates published, which they are not yet; use the
 `--path` form above, or build and put `target/release/git-time` on `PATH`.
 

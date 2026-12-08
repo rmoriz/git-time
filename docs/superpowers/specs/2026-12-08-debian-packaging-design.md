@@ -118,7 +118,8 @@ admits a violation. The change is a prerequisite commit, not a packaging task:
 - `main.rs`'s `VERSION` banner — the one line every audit reads — and the test
   that asserts it (`hook_flows.rs`) move to GPL-3.0-or-later and the GPLv3 URL;
 - `README.md`'s License section follows;
-- `deny.toml`'s allow list gains `GPL-3.0-or-later` for the workspace crates.
+- `deny.toml`'s allow list carries `GPL-3.0-or-later` in place of `GPL-2.0-only`, for the
+  workspace crates.
 
 It is safe to do: every dependency licence in the graph is GPLv3-compatible
 (MIT, Apache-2.0, ISC, BSD, Unicode-3.0, Unlicense, CC0, Zlib, BSL-1.0,

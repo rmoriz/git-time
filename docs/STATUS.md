@@ -328,6 +328,44 @@ explicit parameters, still fails in `webpki` (see the known gaps).
 | the bundle is one URL | a preset may carry a chain of issuer URLs, appended behind the root | `cartaodecidadao` embeds the signing leaf alone and publishes no `caIssuers`; without its two issuers the chain cannot be built, and pinning only the root would make every token `untrusted` |
 | DER as written | three tolerated shapes: unsorted signed attributes, fractional genTime, a two-byte policy OID | Apple and Lex Persona sign the attribute order they wrote; Lex Persona sends milliseconds; Apple stamps under `1.2.3`, which `der`'s OID decoder refuses. Each reading stays inside the signature |
 
+## Debian packaging
+
+`debian/` builds two ways from one tree. A checkout has no `vendor/` and no `.cargo/`, so
+`dpkg-buildpackage` run by hand — and any build from a source package — is the **archive mode**:
+`dh-rust` prepares `debian/cargo_registry` from `/usr/share/cargo/registry` and the build uses the
+`librust-*-dev` packages named in `Build-Depends`. The **vendored mode** exists only in the copy
+`scripts/build-deb.sh` prepares under `build/deb`, where `cargo vendor` writes `vendor/`, the build
+runs `--offline`, and `dpkg-buildpackage -d` skips the dependency check that names crates Debian
+does not have. The vendored tree also runs `scripts/vendor-licenses.sh`, and `debian/rules`
+installs the result as `/usr/share/doc/git-time/vendor-licenses`, which `dh_compress` ships as
+`vendor-licenses.gz` — the name `debian/copyright` points at. `vendor/` itself is a build product:
+never committed, dropped from the source tarball, removed by `debian/rules clean`.
+
+The archive upload is blocked, not merely untested. `debian/missing-deps.txt` is the generated
+inventory: one line per crate in `Cargo.lock` with the sid version, the verdict and whether a
+workspace member uses it directly, each line in one of four verdicts — `ok`, `old`,
+`incompatible` (sid has the crate but no version inside the locked semver window) and `missing`
+(no source package at all). Only `ok` lines become `librust-*-dev` entries. `scripts/debian-deps.sh`
+regenerates the inventory and prints the `Build-Depends` block; the header date comes from the
+suite's `Release` file, so the same index produces the same bytes. What the upload waits on: the
+sigstore family (`sigstore-tsa`, `sigstore-types`, `sigstore-crypto`), `cms` (upstream has only
+0.3.0-rc.2), and a newer `base64`, `zstd` and `x509-cert` than sid carries (0.23, 0.14, 0.3
+against 0.22.1, 0.13.4, 0.2.5). No ITP and no RFS has been filed; `debian/README.source` records
+the sequence that would come next.
+
+The `.deb` ships with the next tag, not with v0.3.1: that tag is released and its tree had no
+`debian/`, and `release.yml` builds the package only on a tag push. `debian/changelog` sits at
+`0.3.1-1` on `main` so `scripts/check-debian-version.sh` passes, and the release commit replaces it
+with the version the tag carries. The package installs `git-time` in `/usr/bin`, where the hooks'
+bare `command -v git-time` finds it.
+
+The licence is `GPL-3.0-or-later` because it has to be. The graph carries Apache-2.0 crates, and
+Apache-2.0 is incompatible with `GPL-2.0-only`, so the previous licence could not convey a binary
+that links them. Every other dependency licence is GPLv3-compatible, no dependency is
+`GPL-2.0-only`, and the only human author in `git log` is the repository owner, so the relicense
+needed no third-party consent. `deny.toml` replaced `GPL-2.0-only` in its allow list with
+`GPL-3.0-or-later`, and `LICENSE`, the `VERSION` banner, the README and `debian/copyright` follow.
+
 ## Known gaps
 
 - Verdicts are computed per commit and never replayed across a range: a forged parent does not
