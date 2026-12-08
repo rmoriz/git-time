@@ -14,14 +14,16 @@ name: CI
 # protected on them would wait on checks that never start; this repository pushes
 # straight to `main` and tolerates that. The tag build is a full run either way.
 #
-# The Linux jobs run on the repository's own runner (`ci100`), not on
-# `ubuntu-latest`. A self-hosted runner labelled `ubuntu-latest` does *not*
-# attract `runs-on: ubuntu-latest` — GitHub sends that to a hosted image since
-# mid-2025 — so the labels are spelled out in full. The price of that is that a
-# job queues while the runner is offline instead of falling back to hosted, and
-# that `pull_request` jobs execute the pull request's code on that machine: keep
-# "Require approval for outside collaborators" enabled in the repository's
-# Actions settings for this public repository.
+# The Linux jobs run on the repository's own runner (`ci100`) when it is online
+# and on a hosted image otherwise; `pick-runner.yml` decides which for each run.
+# `runs-on` cannot express that preference itself: a self-hosted runner labelled
+# `ubuntu-latest` does not attract `runs-on: ubuntu-latest` (GitHub sends that to
+# a hosted image since mid-2025), and a job that names `self-hosted` queues while
+# that machine is offline instead of falling back to hosted.
+#
+# `pull_request` jobs still execute the pull request's code on that machine when
+# it is picked, as on any self-hosted runner: keep "Require approval for outside
+# collaborators" enabled in this public repository's Actions settings.
 on:
   push:
     branches: ['**']
@@ -45,9 +47,14 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  pick:
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
   test:
     name: test (linux)
-    runs-on: [self-hosted, linux, x64]
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -81,9 +88,10 @@ jobs:
 
   deny:
     name: advisories, licenses, bans
-    # `cargo-deny-action` is a Docker action, so this job needs a working Docker
-    # daemon on the runner.
-    runs-on: [self-hosted, linux, x64]
+    # `cargo-deny-action` is a Docker action, so it needs a working Docker
+    # daemon; ci100 has one.
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     steps:
       - uses: actions/checkout@v7
 

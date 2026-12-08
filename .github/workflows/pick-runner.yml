@@ -1,0 +1,75 @@
+name: Pick runner
+
+# Answers "may this job use the repository's own runner, or must it fall back to
+# a GitHub-hosted one?" for the other workflows here.
+#
+# `runs-on` cannot express a preference, only a requirement: a job that names
+# `self-hosted` queues until that machine is back (and is cancelled after 24
+# hours), while one that names `ubuntu-latest` never reaches it. So the choice
+# is made in a job before the work starts, and handed on as a label array.
+#
+# The status comes from the runners API, which needs Administration:read;
+# `GITHUB_TOKEN` cannot see it. The workflow therefore mints a short-lived
+# installation token from the `github-runners` app (the one Chef registers the
+# runner with), scoped to this repository and downscoped to that one permission.
+# The app key is a repository secret. A fork pull request receives no secrets, so
+# it falls back to `ubuntu-latest` — which is also the only correct answer there,
+# since GitHub never sends fork pull requests to self-hosted runners.
+on:
+  workflow_call:
+    secrets:
+      RUNNER_APP_ID:
+        required: false
+      RUNNER_APP_PRIVATE_KEY:
+        required: false
+    outputs:
+      runner:
+        description: JSON array for `runs-on`; self-hosted when ci100 is online, hosted otherwise.
+        value: ${{ jobs.pick.outputs.runner }}
+      label:
+        description: The same choice as one label, for workflows that take a runner as an input.
+        value: ${{ jobs.pick.outputs.label }}
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    # A hung hosted runner must not stall every job that waits on this one;
+    # minting the token and one API call take seconds.
+    timeout-minutes: 3
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+      label: ${{ steps.pick.outputs.label }}
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@v2
+        # A missing key, an uninstalled app or a revoked permission must leave
+        # the fallback below in charge, not fail the run.
+        continue-on-error: true
+        with:
+          app-id: ${{ secrets.RUNNER_APP_ID }}
+          private-key: ${{ secrets.RUNNER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+
+      - id: pick
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          runner='["ubuntu-latest"]'
+          label='ubuntu-latest'
+          # Empty when the secrets were not passed or the token step failed; the
+          # hosted default above then stands.
+          if [ -n "${GH_TOKEN:-}" ]; then
+            online=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runners" \
+              --jq '[.runners[] | select(.name == "ci100" and .status == "online")] | length' \
+              2>/dev/null) || online=0
+            if [ "$online" = "1" ]; then
+              runner='["self-hosted","linux","x64"]'
+              label='self-hosted'
+            fi
+          fi
+          {
+            echo "runner=$runner"
+            echo "label=$label"
+          } >> "$GITHUB_OUTPUT"

@@ -29,11 +29,17 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  pick:
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
   linux:
     name: linux (musl)
     # `cross` drives the builds through Docker containers, and this job is the
-    # only one that needs the daemon; it runs on the repository's own runner.
-    runs-on: [self-hosted, linux, x64]
+    # only one that needs the daemon; when ci100 is up it runs there, otherwise
+    # on a hosted image.
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     steps:
       - uses: actions/checkout@v7
 

@@ -15,11 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The Linux jobs run on the repository's own runner; see the note in
-  # `ci.yml`. A tag carries trusted code, so nothing from a pull request
-  # reaches that machine here.
+  # The Linux jobs run on the repository's own runner when it is online and on a
+  # hosted image otherwise; see the note in `ci.yml`. A tag carries trusted code,
+  # so nothing from a pull request reaches that machine here.
+  pick:
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
   preflight:
-    runs-on: [self-hosted, linux, x64]
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -44,8 +49,8 @@ jobs:
   # A tag triggers nothing else (CI skips tags), so nothing makes the publish
   # wait for the suite: without this gate a failing suite still publishes.
   test:
-    needs: preflight
-    runs-on: [self-hosted, linux, x64]
+    needs: [preflight, pick]
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     # The default is six hours; `release` waits on this job, so a stall has to
     # fail long before that.
     timeout-minutes: 20
@@ -73,12 +78,13 @@ jobs:
   binaries:
     needs: preflight
     uses: ./.github/workflows/binaries.yml
+    secrets: inherit
     with:
       retention-days: 7
 
   release:
-    needs: [binaries, test]
-    runs-on: [self-hosted, linux, x64]
+    needs: [binaries, test, pick]
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     permissions:
       contents: write
     steps:
