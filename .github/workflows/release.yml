@@ -82,8 +82,8 @@ jobs:
   # REST API instead of cloning it.
   #
   # The build runs as an unprivileged user, the way Debian's buildds run it: as
-  # root, four tests in `verify_cli` fail, because they assert what the tool
-  # does with a path it cannot write and root can write everywhere.
+  # root, one test in `verify_cli` fails, because it asserts what the tool does
+  # with a path it cannot write and root can write everywhere.
   debian:
     needs: [preflight, test]
     strategy:
