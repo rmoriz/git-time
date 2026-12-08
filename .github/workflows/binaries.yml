@@ -31,7 +31,9 @@ env:
 jobs:
   linux:
     name: linux (musl)
-    runs-on: ubuntu-latest
+    # `cross` drives the builds through Docker containers, and this job is the
+    # only one that needs the daemon; it runs on the repository's own runner.
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v7
 

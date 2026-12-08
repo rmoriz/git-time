@@ -15,11 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The cheapest check runs alone and first: nothing else starts before it, so a
-  # tag that disagrees with the manifest fails in seconds instead of after four
-  # targets and a macOS queue.
+  # The Linux jobs run on the repository's own runner; see the note in
+  # `ci.yml`. A tag carries trusted code, so nothing from a pull request
+  # reaches that machine here.
   preflight:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
   # wait for the suite: without this gate a failing suite still publishes.
   test:
     needs: preflight
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     # The default is six hours; `release` waits on this job, so a stall has to
     # fail long before that.
     timeout-minutes: 20
@@ -78,7 +78,7 @@ jobs:
 
   release:
     needs: [binaries, test]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     permissions:
       contents: write
     steps:
