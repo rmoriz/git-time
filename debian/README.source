@@ -1,0 +1,3 @@
+Two build modes live in debian/rules. A vendored build exists only in the copy
+scripts/build-deb.sh prepares under build/deb; the archive build has no vendor/
+and uses dh-rust. See debian/missing-deps.txt for what the archive still needs.

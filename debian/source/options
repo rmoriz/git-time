@@ -1,0 +1,5 @@
+tar-ignore = vendor/*
+tar-ignore = .cargo/*
+tar-ignore = target/*
+tar-ignore = build/*
+tar-ignore = dist-deb/*

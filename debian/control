@@ -1,0 +1,29 @@
+Source: git-time
+Section: vcs
+Priority: optional
+Maintainer: Roland Moriz <roland@moriz.de>
+Build-Depends: debhelper-compat (= 13),
+               cargo,
+               rustc,
+               cmake,
+               git,
+               gnupg,
+               openssh-client,
+               openssl
+Standards-Version: 4.7.4.1
+Rules-Requires-Root: no
+Homepage: https://github.com/rmoriz/git-time
+Vcs-Git: https://github.com/rmoriz/git-time.git
+Vcs-Browser: https://github.com/rmoriz/git-time
+
+Package: git-time
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, git
+Description: RFC 3161 timestamp evidence for git commits
+ git-time seals every commit with RFC 3161 timestamp tokens from several
+ independent Time-Stamp Authorities, queried in parallel and verified locally
+ before they are stored inside the commit object itself.
+ .
+ Once installed, the workflow is unchanged: git commit, and nothing else. The
+ tokens travel with clone and push because they live in the commit, and
+ "git time verify" judges them offline with exit codes a CI can gate on.

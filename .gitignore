@@ -1,3 +1,5 @@
 .superpowers/
 /target
 /dist-binaries
+/build
+/dist-deb

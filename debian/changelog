@@ -1,0 +1,5 @@
+git-time (0.3.1-1) unstable; urgency=medium
+
+  * Initial Debian packaging.
+
+ -- Roland Moriz <roland@moriz.de>  Tue, 08 Dec 2026 00:00:00 +0100

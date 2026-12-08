@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: git-time
+Upstream-Contact: Roland Moriz <roland@moriz.de>
+Source: https://github.com/rmoriz/git-time
+
+Files: *
+Copyright: 2026 Roland Moriz
+License: GPL-3.0-or-later
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in /usr/share/common-licenses/GPL-3.
+Comment: A vendored build carries third-party crates that keep their own
+ licences; their names, versions and licence texts are generated into
+ /usr/share/doc/git-time/vendor-licenses (see debian/README.source). Those
+ crates are not part of an archive build.

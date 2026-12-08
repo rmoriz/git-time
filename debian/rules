@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+
+# Two modes, one tree. `vendor/` exists only in the copy scripts/build-deb.sh
+# prepares; the archive build never has it and uses dh-rust and the Debian
+# registry. `dpkg-buildpackage -nc` is what keeps the vendor tree alive until
+# dh_auto_build runs.
+VENDORED := $(if $(wildcard vendor),1,0)
+
+%:
+	dh $@ $(if $(filter 1,$(VENDORED)),,--with rust)
+
+ifeq ($(VENDORED),1)
+override_dh_auto_configure:
+	@true
+
+override_dh_auto_build:
+	cargo build --release --locked --offline
+
+override_dh_auto_test:
+	cargo test --release --locked --offline
+endif
+
+# dh_lintian is not part of the default sequence; the package carries
+# debian/lintian-overrides instead of silencing a tag on the command line.
+override_dh_installdocs:
+	dh_installdocs
+	dh_lintian
+
+override_dh_auto_install:
+	install -Dm755 target/release/git-time debian/git-time/usr/bin/git-time
