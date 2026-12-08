@@ -23,7 +23,10 @@ command -v cargo >/dev/null 2>&1 || {
 
 rm -rf "$build"
 mkdir -p "$build" "$out"
-rm -f "$out"/*.deb
+# dpkg-buildpackage writes the .deb, .buildinfo and .changes into build/, the
+# parent of build/deb. Clear it too, or a build at a bumped version would move
+# the previous version's package into dist-deb/ beside the fresh one.
+rm -f "$out"/*.deb "$repo/build"/*.deb "$repo/build"/*.buildinfo "$repo/build"/*.changes
 
 tar -C "$repo" -cf - \
 	--exclude=./.git --exclude=./target --exclude=./build --exclude=./dist-deb . |
