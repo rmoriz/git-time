@@ -172,7 +172,7 @@ debian/
   README.source           how the two modes work, what blocks the archive
   missing-deps.txt        generated inventory, one crate per line
   tests/control           autopkgtest: smoke, no network
-  tests/smoke             version, help, man page, hermetic `install`
+  tests/smoke             version, help, man page, hermetic `install`, seal + imprint + doctor/verify
 scripts/
   build-deb.sh            vendor -> build -> dist-deb/*.deb (no source package)
   debian-deps.sh          Cargo.lock + Debian Sources -> missing-deps.txt,
@@ -288,7 +288,7 @@ A new `debian` job in `.github/workflows/release.yml`:
 - `needs: [test]`, a matrix of `ubuntu-24.04` and `ubuntu-24.04-arm`, each with
   `container: debian:trixie` (the native arch image), installing `dpkg-dev`,
   `debhelper`, `fakeroot`, `cmake`, `git`, `gnupg`, `man-db`, `openssh-client`,
-  `openssl`, `lintian`, `curl`, then rustup with the pinned toolchain, then
+  `openssl`, `lintian`, `curl`, `build-essential`, `ca-certificates`, then rustup with the pinned toolchain, then
   running `scripts/build-deb.sh` as an unprivileged `builder` user (root would
   make one suite test fail).
 - Both jobs build natively (no QEMU, no cross-compile), so `arm64` costs one

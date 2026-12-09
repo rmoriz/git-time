@@ -290,7 +290,7 @@ tar -C "$repo" -cf - \
 (
 	cd "$build"
 	mkdir -p .cargo
-	cargo vendor vendor > .cargo/config.toml
+	cargo vendor --locked vendor > .cargo/config.toml
 	dpkg-buildpackage -b -d -nc -us -uc
 )
 
@@ -450,7 +450,7 @@ done
 
 - [ ] **Step 2: Generate it in the build script**
 
-In `scripts/build-deb.sh`, after `cargo vendor vendor > .cargo/config.toml`, add:
+In `scripts/build-deb.sh`, after `cargo vendor --locked vendor > .cargo/config.toml`, add:
 
 ```sh
 	scripts/vendor-licenses.sh vendor > debian/vendor-licenses
@@ -482,7 +482,7 @@ Append to `.gitignore`:
 docker run --rm -v "$PWD:/src:ro" debian:trixie bash -ceu '
   apt-get update && apt-get install -y --no-install-recommends cargo ca-certificates
   cp -a /src /w && cd /w
-  cargo vendor vendor > /dev/null
+  cargo vendor --locked vendor > /dev/null
   scripts/vendor-licenses.sh vendor > /tmp/licenses
   grep -q "^sigstore-tsa " /tmp/licenses
   grep -q "Apache-2.0" /tmp/licenses
@@ -924,7 +924,10 @@ docker run --rm -v "$PWD:/src:ro" debian:trixie bash -ceu '
   lintian --fail-on error,warning dist-deb/*.deb
 '
 ```
-Expected: exit 0; this is the same sequence the workflow runs.
+Expected: exit 0. The shipped job also runs as an unprivileged `builder` inside a
+`--init` container (root makes one suite test fail, a non-reaping PID 1 leaves
+`gpg-agent` as a zombie); reproduce that with `docker run --init` and `su builder`
+when you want the exact environment rather than the root rehearsal.
 
 - [ ] **Step 7: Commit**
 
