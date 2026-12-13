@@ -85,6 +85,29 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+  # The flake is a supported build path, so it is built on every push that touches
+  # code: a `Cargo.lock` or `flake.lock` bump that breaks it must fail here rather
+  # than at a user's next upgrade. No `paths:` filter — a change to `flake.nix` alone
+  # is exactly the case this job exists for.
+  #
+  # `scripts/nix-check.sh` is the whole job so a developer runs the same thing. The
+  # store volume is per repository and serialised, because two containers over one
+  # store race its database and any GC.
+  # GitHub keeps one pending run per group; middle pushes can be superseded by design.
+  nix:
+    name: nix (linux)
+    # The self-hosted runner must have a working Docker daemon.
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    concurrency:
+      group: nix-store-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Flake build, suite and man page
+        run: scripts/nix-check.sh
+
   deny:
     name: advisories, licenses, bans
     # `cargo-deny-action` is a Docker action, so this job needs a working Docker
