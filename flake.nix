@@ -103,9 +103,6 @@
 
             doCheck = pkgs.stdenv.hostPlatform.isLinux;
             nativeCheckInputs = suiteTools pkgs;
-            # The skipped test hard-codes FHS paths. The devShell and CI cargo test
-            # still exercise that case outside the Nix package check.
-            checkFlags = [ "--skip=doctor_problems_when_git_time_is_not_on_path" ];
 
             postInstall = ''
               installManPage docs/git-time.1

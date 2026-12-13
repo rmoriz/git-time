@@ -36,6 +36,7 @@
     reason = "the harness points the process environment at a temporary directory before any child runs"
 )]
 
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -599,7 +600,7 @@ impl Repo {
     }
 
     fn run_time(&self, args: &[&str]) -> Output {
-        self.run_time_env(args, &[])
+        self.run_time_env::<String>(args, &[])
     }
 
     /// Run with `input` on stdin, the way a piped answer arrives.
@@ -629,7 +630,7 @@ impl Repo {
         child.wait_with_output().expect("runs the binary")
     }
 
-    fn run_time_env(&self, args: &[&str], env: &[(&str, String)]) -> Output {
+    fn run_time_env<V: AsRef<OsStr>>(&self, args: &[&str], env: &[(&str, V)]) -> Output {
         let mut command = Command::new(BIN);
         command
             .arg("-C")
@@ -641,7 +642,7 @@ impl Repo {
             .env_remove("GIT_TIME_SKIP")
             .envs(insulated_env())
             .env("XDG_CONFIG_HOME", self.xdg.path())
-            .envs(env.iter().map(|(key, value)| (*key, value.as_str())))
+            .envs(env.iter().map(|(key, value)| (*key, value.as_ref())))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1171,9 +1172,12 @@ fn doctor_checks_each_pre_hook_and_rejects_an_unknown_gate() {
 fn doctor_problems_when_git_time_is_not_on_path() {
     let repo = Repo::new();
     assert!(repo.install().status.success());
-    // A PATH with the tools git needs, but without the binary's directory.
-    let bare = "/usr/bin:/bin:/usr/sbin:/sbin".to_owned();
-    let doctor = repo.run_time_env(&["doctor"], &[("PATH", bare)]);
+    let path = std::env::var_os("PATH").expect("PATH is set when the suite runs");
+    let without_binary: Vec<_> = std::env::split_paths(&path)
+        .filter(|dir| !dir.join("git-time").exists())
+        .collect();
+    let bare = std::env::join_paths(without_binary).expect("a PATH of absolute directories");
+    let doctor = repo.run_time_env(&["doctor"], &[("PATH", bare.as_os_str())]);
     assert_eq!(doctor.status.code(), Some(1), "{}", text(&doctor.stdout));
     assert!(
         text(&doctor.stdout).contains("not on PATH"),

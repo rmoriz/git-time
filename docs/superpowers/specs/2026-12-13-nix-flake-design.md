@@ -8,28 +8,30 @@ Author: design session (agent), for rmoriz
 
 ## 1. Intent
 
-A flake in the repository, so NixOS on `x86_64-linux` or `aarch64-linux` can build and
-install `git-time` from the tree itself with `nix profile add` (Nix ≥ 2.30;
-`nix profile install` on older Nix). The `aarch64-darwin` output is evaluated but was
-not built on a Darwin host in this change:
+A flake in the repository, defining outputs for NixOS on `x86_64-linux` and
+`aarch64-linux`, and for `aarch64-darwin`. CI builds and tests the runner's
+`x86_64-linux` output; `aarch64-linux` and `aarch64-darwin` are evaluated but not
+built. Install with `nix profile add` (Nix ≥ 2.30; `nix profile install` on older Nix):
 
 ```console
 $ nix profile add github:rmoriz/git-time
 $ git time install
 ```
 
-The same derivation can later be lifted into nixpkgs as
-`pkgs/by-name/gi/git-time/package.nix` without being rewritten. The second job shapes
-the first: everything in `packages` uses nixpkgs alone, and the repo-specific
-conveniences live in `devShells`, which nixpkgs never sees.
+The package's `buildRustPackage` shape, build inputs, and install steps can transfer
+to nixpkgs as `pkgs/by-name/gi/git-time/package.nix`. Its source, version, and lockfile
+handling are nixpkgs-specific and must be adapted. The second job shapes the first:
+everything in `packages` uses nixpkgs alone, and the repo-specific conveniences live
+in `devShells`, which nixpkgs never sees.
 
 A flake is the only Nix surface this change adds. It does not change the binary, the
 hooks, the config format, the Debian tree or the release assets.
 
-The flake is only a claim until something builds it on every code push, so the change
-also adds one CI job: Nix in a pinned container on the existing self-hosted runner, with a
-persistent store volume as its cache. In the measured run, warm took 27.86 seconds and
-cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.lock` or
+The flake is only a claim until CI builds it, so the change also adds one job: Nix in
+a pinned container on the existing self-hosted runner, with a persistent store volume
+as its cache. GitHub retains only one pending run per concurrency group, so a newer
+push can supersede an older pending commit. In the measured run, warm took 27.86 seconds
+and cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.lock` or
 `flake.lock` moves.
 
 ## 2. What ships
@@ -52,20 +54,20 @@ cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.lock`
   flake; a bump that misses it is impossible rather than merely unlikely.
 - G3 The dependencies come from `Cargo.lock` via `cargoLock.lockFile`, so a dependency
   bump needs no hash edit in the flake.
-- G4 On Linux the derivation runs the suite in `checkPhase`; it skips only
-  `doctor_problems_when_git_time_is_not_on_path`, which assumes FHS paths. The regular
-  developer shell and CI suite exercise that test; the minimal-image shell check in
-  §8.5 skips it for the same FHS-path reason.
+- G4 On Linux the derivation runs the complete suite in `checkPhase`. The
+  `doctor_problems_when_git_time_is_not_on_path` test removes directories containing
+  `git-time` from the ambient `PATH`, so it works without FHS paths.
 - G5 `nix develop` yields exactly the compiler CI uses (1.100.0 from
   `rust-toolchain.toml`) and, on Linux, the external programs the suite needs, so
   `cargo test` works inside the shell without installing anything by hand.
-- G6 The `packages` output builds with nothing but `nixpkgs` (no rust-overlay, no
-  fenix, no `fetchurl` of release assets), so the derivation body is liftable into
-  nixpkgs as it stands.
-- G7 CI builds the flake on every push that changes code, on the existing self-hosted
-  runner, and a warm run finishes in well under two minutes — so a `Cargo.lock` or
-  `flake.lock` bump that breaks the Nix build fails the suite instead of rotting
-  unnoticed until someone's NixOS upgrade.
+- G6 The `packages` output uses only `nixpkgs` (no rust-overlay, no fenix, no
+  `fetchurl` of release assets). Its `buildRustPackage` shape, build inputs, and
+  install steps transfer to nixpkgs; source, version, and lockfile handling are
+  nixpkgs-specific.
+- G7 CI builds the latest pending commit retained in its concurrency group on the
+  existing self-hosted runner, and a warm run finishes in well under two minutes —
+  so a `Cargo.lock` or `flake.lock` bump that reaches the build is caught before a
+  user's next NixOS upgrade.
 
 ## 4. Non-goals
 
@@ -132,9 +134,8 @@ cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.lock`
 - **Container build identity and sandbox.** The image profile provides `git` and `man`;
   Nix sets `build-users-group = nixbld` and `sandbox = false`. The build runs as
   unprivileged `nixbld`, unsandboxed within the disposable container. Only
-  `doctor_problems_when_git_time_is_not_on_path` is skipped in the package check because
-  it assumes FHS paths; its reason is in `flake.nix`. CI and regular developer-shell
-  runs exercise it; §8.5 skips it in the minimal Nix image too.
+  `doctor_problems_when_git_time_is_not_on_path` previously required FHS paths; it now
+  filters the ambient `PATH` and runs in both the package check and the minimal Nix image.
 - **PATH is the interface.** The hooks look up `git-time` as a bare command at commit
   time. `nix run .` therefore cannot install hooks that later work; the documented
   routes put the binary in a profile or in `environment.systemPackages`.
@@ -146,8 +147,9 @@ cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.lock`
 **A — one flake, nixpkgs-only package, rust-overlay in the devShell (chosen).**
 `packages` is plain `rustPlatform.buildRustPackage` over the local tree;
 `devShells` takes `rust-bin.fromRustupToolchainFile ./rust-toolchain.toml` from
-`rust-overlay`. The package stays liftable byte-for-byte; the shell is exactly the CI
-compiler. Cost: one extra input, dev-side only.
+`rust-overlay`. The package's build shape transfers to nixpkgs, with source, version,
+and lockfile handling adapted there; the shell is exactly the CI compiler. Cost: one
+extra input, dev-side only.
 
 **B — no extra inputs at all; `rustup` in the devShell.** `rustup` reads the repo's
 `rust-toolchain.toml` by itself, so the toolchain has one source of truth and the flake
@@ -187,9 +189,9 @@ push; a `paths:` filter would be the only thing making that tolerable — which 
 dependency or nixpkgs bump, which is the failure G7 exists to prevent.
 
 A wins for this repository: Docker is already a hard dependency of the release jobs,
-the machine is under the owner's control, and a warm store is what makes the job cheap
-enough to run on every code push. B remains the documented fallback if the volume
-proves troublesome; the job body changes, not the flake.
+the machine is under the owner's control, and a warm store is what makes each retained
+pending run cheap. B remains the documented fallback if the volume proves troublesome;
+the job body changes, not the flake.
 
 ## 8. The design
 
@@ -252,10 +254,6 @@ Short transcription of the shipped `flake.nix`; see that file for the complete i
           # `util-linux` and `procps` are Linux-only, so package checks are Linux-only.
           doCheck = pkgs.stdenv.hostPlatform.isLinux;
           nativeCheckInputs = suiteTools pkgs;
-          # The skipped test hard-codes FHS paths. The devShell and CI cargo test
-          # still exercise that case outside the Nix package check.
-          checkFlags = [ "--skip=doctor_problems_when_git_time_is_not_on_path" ];
-
           postInstall = ''
             installManPage docs/git-time.1
           '';
@@ -296,28 +294,29 @@ Short transcription of the shipped `flake.nix`; see that file for the complete i
 - The package uses nixpkgs without overlays; only `devShells` applies
   `rust-overlay.overlays.default`. `aws-lc` and `zstd` are `buildInputs` because
   nixpkgs' Cargo hook sets `AWS_LC_SYS_USE_SYSTEM`.
-- The suite runs from `checkPhase` only on Linux. It skips exactly
-  `doctor_problems_when_git_time_is_not_on_path`, whose FHS-path assumptions do not hold
-  in the Nix build environment; the regular devShell and CI suite still run it.
+- The complete suite runs from `checkPhase` on Linux. The PATH-related doctor test
+  filters the `git-time` executable's directory from the ambient PATH, so no FHS path
+  assumptions or test skips are needed.
 - `installManPage` installs `docs/git-time.1`; Nix fixup ships it gzipped in the profile.
   There is no `dontGzipMan` override. The source man page is not generated, so nothing
   has to run before installation.
 
 ### 8.2 What the nixpkgs port looks like
 
-Mechanical, and written down here so nobody re-derives it: drop the overlay and the
-`forAllSystems` wrapper, move `version` next to `pname` as `finalAttrs.version` read
-from `finalAttrs.src`, replace `cargoLock.lockFile` with `useFetchCargoVendor = true;
-cargoHash = "sha256-…";` (computed by nixpkgs' `nix-prefetch`/`nix-update` tooling),
-and move `meta` to `lib.maintainers.rmoriz` once the entry exists. Nothing else
-changes.
+The `buildRustPackage` shape, build inputs, and install steps transfer. To adapt them:
+drop the overlay and the `forAllSystems` wrapper; move `version` next to `pname` as
+`finalAttrs.version` read from `finalAttrs.src`; replace `cargoLock.lockFile` with
+`useFetchCargoVendor = true; cargoHash = "sha256-…";` (computed by nixpkgs'
+`nix-prefetch`/`nix-update` tooling); and move `meta` to `lib.maintainers.rmoriz` once
+the entry exists. Source, version, and lockfile handling are nixpkgs-specific; the
+package derivation is not copied unchanged.
 
 ### 8.3 Documentation
 
-- `README.md`: Nix instructions after the Debian paragraph. The supported outputs are
-  `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple silicon). The Linux
-  outputs are built and tested by `scripts/nix-check.sh`; the Darwin output is
-  evaluated with `nix flake check --no-build --all-systems`, not built by this change.
+- `README.md`: Nix instructions after the Debian paragraph. The outputs are
+  `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple silicon). CI builds and
+  tests the runner's `x86_64-linux` output; `aarch64-linux` and `aarch64-darwin` are
+  evaluated with `nix flake check --no-build --all-systems`, not built by CI.
   The instructions cover `nix profile add` (Nix ≥ 2.30; `nix profile install` on older Nix),
   the NixOS `environment.systemPackages`/
   `inputs.git-time.packages.${pkgs.stdenv.hostPlatform.system}.default`
@@ -335,10 +334,13 @@ changes.
 ### 8.4 The CI job
 
 The `nix` job in `.github/workflows/ci.yml` runs on `[self-hosted, linux, x64]`, has a
-30-minute timeout, and serializes access to `nix-store-${{ github.repository }}` with
-`cancel-in-progress: false`. It calls `scripts/nix-check.sh`; the workflow-level
-`paths-ignore` skips docs-only pushes, but changes to `flake.nix`, `flake.lock`,
-`Cargo.lock`, and other build inputs run the job.
+30-minute timeout, and serializes access using the repository name from
+`github.event.repository.name`, matching the checkout-name portion of the script's
+volume key. It uses `cancel-in-progress: false`; GitHub retains only one pending run
+per concurrency group, so newer pushes can supersede older pending commits. The
+workflow-level `paths` filter skips docs-only changes except `docs/git-time.1`, which
+the package installs; changes to `flake.nix`, `flake.lock`, `Cargo.lock`, and other
+build inputs run the job.
 
 The script pins `nixos/nix:2.36.0` by default and derives its volume from the sanitized
 checkout basename and image tag. For this checkout the name is
@@ -353,7 +355,7 @@ with `nix flake check --no-build --all-systems`, roots the built output at
 `nix store gc`. The man page is installed by `installManPage` and shipped gzipped.
 
 - There is no job-level `paths:` filter, so a flake-only change runs the check. The
-  workflow does skip docs-only changes globally.
+  workflow skips docs-only changes globally, except for `docs/git-time.1`.
 - The image's `/nix` is preserved in the named volume, and the tag is part of the
   volume name so an image bump starts with a freshly seeded store.
 - The measured cold build took 272.60 seconds and the warm build 27.86 seconds. The
@@ -366,8 +368,7 @@ with `nix flake check --no-build --all-systems`, roots the built output at
 scripts/nix-check.sh
 
 # Clone out of the read-only mount because Cargo writes target/; Cargo downloads crates.
-# Run tests as an unprivileged Nix builder, not root. The minimal image lacks the FHS
-# paths this one test assumes, so the container check skips it.
+# Run tests as an unprivileged Nix builder, not root.
 docker run --rm --init -v "$PWD:/src:ro" -w /src \
   -v nix-store-git-time-nixos-nix-2.36.0:/nix \
   -e NIX_CONFIG="experimental-features = nix-command flakes" nixos/nix:2.36.0 \
@@ -384,7 +385,7 @@ docker run --rm --init -v "$PWD:/src:ro" -w /src \
     cd /work
     nix develop -c setpriv --reuid="$builder_uid" --regid="$builder_gid" --clear-groups \
       env HOME=/tmp/git-time-home CARGO_HOME=/tmp/git-time-cargo TMPDIR=/tmp \
-      cargo test --workspace -- --skip=doctor_problems_when_git_time_is_not_on_path
+      cargo test --workspace
   '
 
 # The README's profile-add route, with the profile link kept outside the volume.
@@ -400,12 +401,12 @@ docker run --rm -v "$PWD:/src:ro" \
 ```
 
 - The image reports `build-users-group = nixbld` and `sandbox = false`; `git` and `man`
-  are in its profile. The package check skips only the FHS-path-dependent test named in
-  §8.1. The build remains unprivileged as `nixbld`.
+  are in its profile. The package check runs the complete suite, including the PATH
+  test, which removes any directory containing `git-time`. The build remains
+  unprivileged as `nixbld`.
 - The devShell's compiler and tools come from the Nix store; Cargo obtains the crates
-  from crates.io, so its test command needs network access. The minimal Nix container
-  lacks the FHS paths needed by `doctor_problems_when_git_time_is_not_on_path`, so the
-  §8.5 test command skips that test. The regular CI job still covers it.
+  from crates.io, so its test command needs network access. The PATH test is portable
+  to the minimal Nix container and is not skipped.
 - The profile-add check printed `git time 0.3.1`; its profile symlink is under
   `/tmp`, not the shared store volume.
 - Darwin building is a named gap: all outputs evaluate where nixpkgs supports them, but

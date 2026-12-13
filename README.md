@@ -32,9 +32,10 @@ tree has no `debian/` and its workflow had no package job. A package in the Debi
 available yet either: it waits on the sigstore crate family and a released `cms`.
 
 The flake exports `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple silicon).
-`scripts/nix-check.sh` builds and tests the Linux outputs. `nix flake check --no-build
---all-systems` evaluates the Darwin output, but it is not built on a Darwin host here, so that
-install path remains unverified.
+CI builds and tests the runner's `x86_64-linux` output. `nix flake check --no-build
+--all-systems` evaluates the `aarch64-linux` and `aarch64-darwin` outputs, but does not build
+them; the Darwin package has not been built on a Darwin host, so that install path remains
+unverified.
 
 On Linux, install with `nix profile add` (Nix ≥ 2.30; use `nix profile install` on older Nix):
 

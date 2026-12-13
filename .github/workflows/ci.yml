@@ -25,11 +25,14 @@ name: CI
 on:
   push:
     branches: ['**']
-    paths-ignore: &docs-only
-      - '**.md'
-      - 'docs/**'
+    # Docs-only edits do not affect the package, except for its installed man page.
+    paths: &build-inputs
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/git-time.1'
   pull_request:
-    paths-ignore: *docs-only
+    paths: *build-inputs
 
 permissions:
   contents: read
@@ -85,22 +88,25 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
-  # The flake is a supported build path, so it is built on every push that touches
-  # code: a `Cargo.lock` or `flake.lock` bump that breaks it must fail here rather
-  # than at a user's next upgrade. No `paths:` filter — a change to `flake.nix` alone
-  # is exactly the case this job exists for.
+  # The flake is a supported build path, so GitHub's latest retained pending run
+  # builds code changes: a `Cargo.lock` or `flake.lock` bump that breaks it must
+  # fail here rather than at a user's next upgrade. The workflow path filter keeps
+  # docs-only changes out, except for docs/git-time.1, which the package installs.
   #
   # `scripts/nix-check.sh` is the whole job so a developer runs the same thing. The
   # store volume is per repository and serialised, because two containers over one
   # store race its database and any GC.
-  # GitHub keeps one pending run per group; middle pushes can be superseded by design.
+  # GitHub keeps one pending run per group, so a newer push can supersede an older
+  # pending commit before it runs.
   nix:
     name: nix (linux)
     # The self-hosted runner must have a working Docker daemon.
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 30
     concurrency:
-      group: nix-store-${{ github.repository }}
+      # Match the checkout-name part of scripts/nix-check.sh's volume key; otherwise
+      # same-named checkouts can share a store without being serialised.
+      group: nix-store-${{ github.event.repository.name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
