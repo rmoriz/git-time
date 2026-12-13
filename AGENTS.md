@@ -60,7 +60,7 @@ nix build .# && nix develop               # build + enter the pinned dev shell w
 - `packages` in `flake.nix` uses nixpkgs alone and reads the version from `Cargo.toml`; `rust-overlay`
   belongs to `devShells` only. The package's `buildRustPackage` shape, build inputs and install steps
   can transfer into nixpkgs, while its source, version and lockfile handling are nixpkgs-specific.
-  The `nix` CI job runs `scripts/nix-check.sh` in `nixos/nix:2.36.0` with the store volume
+  The `nix` CI job uses `nix-store-rmoriz-git-time-nixos-nix-2.36.0`, while the local default remains
   `nix-store-git-time-nixos-nix-2.36.0`. For a stale local cache, stop any run using it and remove it
   with `docker volume rm nix-store-git-time-nixos-nix-2.36.0`, or choose a fresh
   `NIX_VOLUME` when rerunning `scripts/nix-check.sh`.

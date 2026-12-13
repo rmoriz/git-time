@@ -1,15 +1,15 @@
 #!/bin/sh
 # Build the flake, run its suite and check its man page — the way CI does.
 #
-# Usage: scripts/nix-check.sh (optionally set NIX_IMAGE and/or NIX_VOLUME)
-# Defaults: NIX_IMAGE=nixos/nix:2.36.0; NIX_VOLUME=nix-store-<repo>-nixos-nix-2.36.0
-# (repo is the sanitized checkout basename; the image's ':' and '/' become '-').
+# Usage: scripts/nix-check.sh (optionally set NIX_IMAGE, NIX_VOLUME_SCOPE and/or NIX_VOLUME)
+# Defaults: NIX_IMAGE=nixos/nix:2.36.0; NIX_VOLUME_SCOPE=<sanitized checkout basename>
+# (the image's ':' and '/' become '-' in the default NIX_VOLUME name).
 #
-# The checkout basename and image tag determine the default volume, isolating
-# repositories and ensuring an image bump starts from a correctly seeded store
-# instead of keeping an older `nix` binary under a newer tag. Docker seeds an empty
-# named volume from the image's /nix on first use; that is what keeps `nix` reachable
-# after the mount, and why the name has to follow both.
+# The scope and image tag determine the default volume, isolating repositories and
+# ensuring an image bump starts from a correctly seeded store instead of keeping an
+# older `nix` binary under a newer tag. Docker seeds an empty named volume from the
+# image's /nix on first use; that is what keeps `nix` reachable after the mount, and
+# why the name has to follow both. NIX_VOLUME overrides the complete default name.
 #
 # The image ships `sandbox = false` and `build-users-group = nixbld`, so the suite runs
 # unsandboxed but unprivileged — which is what the root-sensitive test in `verify_cli`
@@ -25,8 +25,8 @@ if [ ! -f "$repo/flake.nix" ]; then
   echo "scripts/nix-check.sh: flake.nix not found at Git root: $repo" >&2
   exit 1
 fi
-repo_name=$(basename "$repo" | sed 's/[^a-zA-Z0-9_.-]/-/g')
-volume=${NIX_VOLUME:-nix-store-${repo_name}-$(printf '%s' "$image" | tr ':/' '--')}
+scope=${NIX_VOLUME_SCOPE:-$(basename "$repo" | sed 's/[^a-zA-Z0-9_.-]/-/g')}
+volume=${NIX_VOLUME:-nix-store-${scope}-$(printf '%s' "$image" | tr ':/' '--')}
 
 # A cancelled Actions client can leave its container running against the shared store.
 docker rm -f "${volume}-run" >/dev/null 2>&1 || :

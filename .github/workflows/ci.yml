@@ -103,10 +103,12 @@ jobs:
     # The self-hosted runner must have a working Docker daemon.
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 30
+    # Concurrency groups are repository-scoped, so the volume scope carries the
+    # owner; otherwise same-named repositories on one runner share an unserialised store.
+    env:
+      NIX_VOLUME_SCOPE: ${{ github.repository_owner }}-${{ github.event.repository.name }}
     concurrency:
-      # Match the checkout-name part of scripts/nix-check.sh's volume key; otherwise
-      # same-named checkouts can share a store without being serialised.
-      group: nix-store-${{ github.event.repository.name }}
+      group: nix-store-${{ github.repository_owner }}-${{ github.event.repository.name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7

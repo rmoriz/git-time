@@ -64,7 +64,7 @@ and cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.l
   `fetchurl` of release assets). Its `buildRustPackage` shape, build inputs, and
   install steps transfer to nixpkgs; source, version, and lockfile handling are
   nixpkgs-specific.
-- G7 CI builds the latest pending commit retained in its concurrency group on the
+- G7 CI builds the latest pending commit retained in its owner-scoped concurrency group on the
   existing self-hosted runner, and a warm run finishes in well under two minutes —
   so a `Cargo.lock` or `flake.lock` bump that reaches the build is caught before a
   user's next NixOS upgrade.
@@ -113,9 +113,10 @@ and cold took 272.60 seconds. That job is what keeps `main` honest when `Cargo.l
 - **A store volume is not a plain cache directory.** Docker seeds an *empty named
   volume* from the image's `/nix` on first use, which is what keeps the `nix` binary
   reachable after mounting over it. `scripts/nix-check.sh` derives the default name from
-  the sanitized checkout basename and image tag; this checkout uses
-  `nix-store-git-time-nixos-nix-2.36.0`. A tag bump introduces a fresh, cold volume
-  instead of a stale binary. `NIX_IMAGE` and `NIX_VOLUME` can override the defaults.
+  `NIX_VOLUME_SCOPE` and the image tag; locally, the scope defaults to the sanitized
+  checkout basename. A tag bump introduces a fresh, cold volume instead of a stale
+  binary. `NIX_VOLUME_SCOPE` overrides the scope and `NIX_VOLUME` overrides the
+  complete name.
 - **One Nix container at a time.** Two containers sharing one store on different
   branches race the store database and any GC. A job-level `concurrency` group per
   repository serialises them; the cost is a queued job, not a corrupt store.
@@ -334,20 +335,25 @@ package derivation is not copied unchanged.
 ### 8.4 The CI job
 
 The `nix` job in `.github/workflows/ci.yml` runs on `[self-hosted, linux, x64]`, has a
-30-minute timeout, and serializes access using the repository name from
-`github.event.repository.name`, matching the checkout-name portion of the script's
-volume key. It uses `cancel-in-progress: false`; GitHub retains only one pending run
-per concurrency group, so newer pushes can supersede older pending commits. The
-workflow-level `paths` filter skips docs-only changes except `docs/git-time.1`, which
-the package installs; changes to `flake.nix`, `flake.lock`, `Cargo.lock`, and other
-build inputs run the job.
+30-minute timeout, and sets `NIX_VOLUME_SCOPE` to
+`${{ github.repository_owner }}-${{ github.event.repository.name }}`; CI therefore
+uses `nix-store-rmoriz-git-time-nixos-nix-2.36.0`, while the local default remains
+`nix-store-git-time-nixos-nix-2.36.0`. The same owner-and-repository expression keys
+the concurrency group; GitHub groups are repository-scoped, so carrying the owner in
+the shared volume name prevents separate same-named repositories on one runner from
+sharing a store without serialization. The job uses `cancel-in-progress: false`;
+GitHub retains only one pending run per concurrency group, so newer pushes can
+supersede older pending commits. The workflow-level `paths` filter skips docs-only
+changes except `docs/git-time.1`, which the package installs; changes to `flake.nix`,
+`flake.lock`, `Cargo.lock`, and other build inputs run the job.
 
-The script pins `nixos/nix:2.36.0` by default and derives its volume from the sanitized
-checkout basename and image tag. For this checkout the name is
-`nix-store-git-time-nixos-nix-2.36.0`. It force-removes a leftover container named
+The script pins `nixos/nix:2.36.0` by default and derives its volume from the scope and
+image tag. Locally, the checkout-basename default is
+`nix-store-git-time-nixos-nix-2.36.0`; CI supplies the owner-scoped name above. It
+force-removes a leftover container named
 `${volume}-run`, then starts with `--init`, mounts the checkout read-only, and sets
 `NIX_CONFIG` with the flake features plus `keep-derivations` and `keep-outputs`.
-`NIX_IMAGE` and `NIX_VOLUME` allow local overrides.
+`NIX_IMAGE`, `NIX_VOLUME_SCOPE` and `NIX_VOLUME` allow local overrides.
 
 Inside the container it marks `/src` safe for Git, evaluates all three exported systems
 with `nix flake check --no-build --all-systems`, roots the built output at
