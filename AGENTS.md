@@ -53,8 +53,16 @@ cargo fmt --all --check
 cargo deny check                         # advisories, licenses, bans, sources
 cargo test -p git-time-cli --test live_tsa -- --ignored --nocapture   # real TSA, needs network
 scripts/build-deb.sh                     # in a Debian container; writes dist-deb/
+scripts/nix-check.sh                     # flake build + suite + man page, in the pinned container
+nix build .# && nix develop               # build + enter the pinned dev shell with local Nix
 ```
 
+- `packages` in `flake.nix` uses nixpkgs alone and reads the version from `Cargo.toml`; `rust-overlay`
+  belongs to `devShells` only, because the derivation has to be liftable into nixpkgs. The `nix` CI
+  job runs `scripts/nix-check.sh` in `nixos/nix:2.36.0` with the store volume
+  `nix-store-git-time-nixos-nix-2.36.0`. For a stale local cache, stop any run using it and remove it
+  with `docker volume rm nix-store-git-time-nixos-nix-2.36.0`, or choose a fresh
+  `NIX_VOLUME` when rerunning `scripts/nix-check.sh`.
 - `scripts/build-deb.sh` needs `dpkg-buildpackage` and `cargo`, so run it in a Debian container; it
   vendors a copy of the tree under `build/deb` and leaves the `.deb` in `dist-deb/`. CI does this
   on a tag for amd64 and arm64, and `debian/README.source` explains the two build modes.

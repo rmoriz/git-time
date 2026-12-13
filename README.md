@@ -31,6 +31,36 @@ tag as the bare binaries. The first `.deb` appears with the next tag: v0.3.1 is 
 tree has no `debian/` and its workflow had no package job. A package in the Debian archive is not
 available yet either: it waits on the sigstore crate family and a released `cms`.
 
+The flake exports `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple silicon).
+`scripts/nix-check.sh` builds and tests the Linux outputs. `nix flake check --no-build
+--all-systems` evaluates the Darwin output, but it is not built on a Darwin host here, so that
+install path remains unverified.
+
+On Linux, install with `nix profile add` (Nix ≥ 2.30; use `nix profile install` on older Nix):
+
+```console
+$ nix profile add github:rmoriz/git-time
+$ git time tsa select
+```
+
+Add `inputs.git-time.url = "github:rmoriz/git-time";` to your configuration flake's `inputs` set.
+For the NixOS module, pass `inputs` through `specialArgs`, then use:
+
+```nix
+{ pkgs, inputs, ... }:
+{
+  environment.systemPackages = [
+    inputs.git-time.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+`nix build .#` writes `result/bin/git-time`; Git-backed flake refs include tracked edits but may omit
+untracked files, so commit new files or use `nix build path:.` while iterating. `nix develop` provides
+the pinned toolchain from `rust-toolchain.toml` and, on Linux, the programs the suite needs. Every
+route still requires `git-time` on `PATH` — the hooks look it up as a bare command, so a `nix run`-only
+install leaves commits unsealed and silent.
+
 `cargo install` without `--path` needs the crates published, which they are not yet; use the
 `--path` form above, or build and put `target/release/git-time` on `PATH`.
 
