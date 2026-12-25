@@ -102,7 +102,10 @@ jobs:
     name: nix (linux)
     # The self-hosted runner must have a working Docker daemon.
     runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 30
+    # A cold Nix store has to build the dependencies for both the release package
+    # and checkPhase before the job can finish; 30 minutes killed the first run
+    # on an isolated store while checkPhase was still compiling.
+    timeout-minutes: 90
     # Concurrency groups are repository-scoped, so the volume scope carries the
     # owner; otherwise same-named repositories on one runner share an unserialised store.
     env:
