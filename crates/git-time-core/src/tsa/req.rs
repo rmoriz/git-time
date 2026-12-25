@@ -208,41 +208,91 @@ fn encode_oid(oid: &str) -> Option<Vec<u8>> {
     let mut arcs = oid.split('.').map(parse_arc);
     let first = arcs.next()??;
     let second = arcs.next()??;
-    if first > 2 || (first < 2 && second > 39) {
+    let first = small_arc(&first)?;
+    if first > 2 {
         return None;
+    }
+    if first < 2 {
+        let second_small: u8 = std::str::from_utf8(&second).ok()?.parse().ok()?;
+        if second_small > 39 {
+            return None;
+        }
     }
 
     let mut out = Vec::new();
-    base128(first.checked_mul(40)?.checked_add(second)?, &mut out);
+    let combined = add_small(&second, first * 40);
+    base128(&combined, &mut out);
     for arc in arcs {
-        base128(arc?, &mut out);
+        base128(&arc?, &mut out);
     }
     Some(out)
 }
 
-/// Parse one OID arc: ASCII digits only, since `str::parse` also takes a sign
-/// and `+1` is not a dotted-decimal arc.
-fn parse_arc(arc: &str) -> Option<u64> {
+/// Parse one OID arc into canonical decimal digits, most significant first.
+///
+/// ASCII digits only, since `str::parse` also takes a sign and `+1` is not a
+/// dotted-decimal arc. No arc width is assumed: UUID-based OIDs (ITU-T X.667)
+/// need 128 bits.
+fn parse_arc(arc: &str) -> Option<Vec<u8>> {
     if arc.is_empty() || !arc.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    arc.parse().ok()
+    let start = arc
+        .bytes()
+        .position(|byte| byte != b'0')
+        .unwrap_or(arc.len() - 1);
+    Some(arc.as_bytes()[start..].to_vec())
 }
 
-/// Append `value` in base-128, continuation bit on every group but the last.
-fn base128(mut value: u64, out: &mut Vec<u8>) {
-    let mut groups = [0u8; 10];
-    let mut first = groups.len();
-    loop {
-        first -= 1;
-        groups[first] = u8::try_from(value & 0x7f).expect("masked to seven bits");
-        value >>= 7;
-        if value == 0 {
+/// The value of a one-digit decimal arc.
+fn small_arc(digits: &[u8]) -> Option<u8> {
+    if digits.len() != 1 {
+        return None;
+    }
+    digits[0].checked_sub(b'0')
+}
+
+/// Add a small value to decimal `digits`, most significant first.
+fn add_small(digits: &[u8], add: u8) -> Vec<u8> {
+    let mut out = digits.to_vec();
+    let mut carry = u32::from(add);
+    for byte in out.iter_mut().rev() {
+        let value = u32::from(*byte - b'0') + carry;
+        *byte = b'0' + u8::try_from(value % 10).expect("a decimal digit");
+        carry = value / 10;
+        if carry == 0 {
             break;
         }
     }
-    let last = groups.len() - 1;
-    for (index, group) in groups.iter().enumerate().skip(first) {
-        out.push(if index == last { *group } else { *group | 0x80 });
+    while carry > 0 {
+        let digit = b'0' + u8::try_from(carry % 10).expect("a decimal digit");
+        out.insert(0, digit);
+        carry /= 10;
+    }
+    out
+}
+
+/// Append decimal `digits`, most significant first, in base-128, continuation
+/// bit on every group but the last.
+fn base128(digits: &[u8], out: &mut Vec<u8>) {
+    // Base-128 groups, least significant first.
+    let mut groups: Vec<u8> = vec![0];
+    for digit in digits {
+        let mut carry = u32::from(*digit - b'0');
+        for group in &mut groups {
+            let value = u32::from(*group) * 10 + carry;
+            *group = u8::try_from(value % 128).expect("a base-128 group");
+            carry = value / 128;
+        }
+        while carry > 0 {
+            groups.push(u8::try_from(carry % 128).expect("a base-128 group"));
+            carry /= 128;
+        }
+    }
+    while groups.len() > 1 && groups.last() == Some(&0) {
+        groups.pop();
+    }
+    for (index, group) in groups.iter().enumerate().rev() {
+        out.push(if index == 0 { *group } else { *group | 0x80 });
     }
 }

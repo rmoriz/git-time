@@ -174,6 +174,49 @@ fn a_policy_with_a_multi_octet_arc_round_trips() {
 }
 
 #[test]
+fn a_policy_with_a_uuid_arc_is_encoded() {
+    // `2.25.144044988825442199059434282079825079317.1.1`, a 128-bit arc.
+    // The expected `06 16 ...` TLV is what openssl asn1parse emits for it.
+    let policy = "2.25.144044988825442199059434282079825079317.1.1";
+    let expected = [
+        0x06, 0x16, 0x69, 0x81, 0xd8, 0xde, 0x87, 0x91, 0x8e, 0x82, 0xfa, 0xb7, 0xf9, 0x99, 0xce,
+        0xde, 0xd9, 0xe7, 0x85, 0xda, 0xd8, 0x15, 0x01, 0x01,
+    ];
+    let request = StampRequest::new(imprint(Alg::Sha256, 0..32), &mut CountingRng(1))
+        .expect("valid imprint")
+        .with_policy(Some(policy.to_owned()))
+        .expect("valid policy");
+
+    let encoded = encode(&request);
+    assert!(
+        encoded
+            .windows(expected.len())
+            .any(|window| window == expected),
+        "encoded request must carry the policy OID: {encoded:02x?}"
+    );
+}
+
+#[test]
+fn a_policy_whose_first_subidentifier_exceeds_u64_is_encoded() {
+    let policy = "2.18446744073709551615";
+    let expected = [
+        0x06, 0x0a, 0x82, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x4f,
+    ];
+    let request = StampRequest::new(imprint(Alg::Sha256, 0..32), &mut CountingRng(1))
+        .expect("valid imprint")
+        .with_policy(Some(policy.to_owned()))
+        .expect("valid policy");
+
+    let encoded = encode(&request);
+    assert!(
+        encoded
+            .windows(expected.len())
+            .any(|window| window == expected),
+        "encoded request must carry the policy OID: {encoded:02x?}"
+    );
+}
+
+#[test]
 fn a_long_nonce_uses_a_long_form_length() {
     let nonce = [0xab; 140];
     let encoded = encode(&request(&nonce));
@@ -193,7 +236,6 @@ fn an_invalid_policy_is_rejected_with_the_offending_value() {
         "1",
         "3.1",
         "1.40",
-        "2.18446744073709551615",
         "1.2.+3",
         "1.2.3.",
         " 1.2",

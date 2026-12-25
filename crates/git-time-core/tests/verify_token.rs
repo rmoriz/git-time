@@ -369,6 +369,38 @@ fn without_policy_field(tst_info: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Replace the mandatory `policy` field in a `TSTInfo` with the OID whose DER
+/// content octets are `content`, keeping the DER valid.
+fn with_policy_field(tst_info: &[u8], content: &[u8]) -> Vec<u8> {
+    assert_eq!(tst_info[0], 0x30, "TSTInfo is a SEQUENCE");
+    let (sequence_len, sequence_length_octets) = der_len(tst_info, 1);
+    let body_start = 1 + sequence_length_octets;
+    assert_eq!(
+        body_start + sequence_len,
+        tst_info.len(),
+        "the SEQUENCE length must span the whole TSTInfo"
+    );
+
+    let body = &tst_info[body_start..];
+    assert_eq!(body[0], 0x02, "first field is the version");
+    let (version_len, version_length_octets) = der_len(body, 1);
+    let version_end = 1 + version_length_octets + version_len;
+
+    assert_eq!(body[version_end], 0x06, "second field is the policy");
+    let (policy_len, policy_length_octets) = der_len(body, version_end + 1);
+    let tail = &body[version_end + 1 + policy_length_octets + policy_len..];
+
+    let mut oid = vec![0x06];
+    der_length(&mut oid, content.len());
+    oid.extend_from_slice(content);
+    let mut out = vec![0x30];
+    der_length(&mut out, version_end + oid.len() + tail.len());
+    out.extend_from_slice(&body[..version_end]);
+    out.extend_from_slice(&oid);
+    out.extend_from_slice(tail);
+    out
+}
+
 /// Drop the `tsa` field from a `TSTInfo`, keeping the DER valid.
 ///
 /// The throwaway tokens reuse the fixture's `TSTInfo`, which carries `FreeTSA`'s
@@ -749,7 +781,7 @@ fn throwaway_tsa_token_signed_with(dir: &Path, eku: &str, digest: &str) -> (Vec<
 /// The same, with the key's curve written as `enc` (`named_curve` or the
 /// `explicit` domain parameters `LibreSSL` writes by default).
 fn throwaway_tsa_token_with(dir: &Path, eku: &str, digest: &str, enc: &str) -> (Vec<u8>, PathBuf) {
-    throwaway_tsa_token_under(dir, eku, digest, enc, None, Chain::Direct)
+    throwaway_tsa_token_under(dir, eku, digest, enc, None, None, Chain::Direct)
 }
 
 /// The same, with the `TSTInfo` genTime written as `stamp` (`YYYYMMDDhhmmssZ`)
@@ -764,6 +796,7 @@ fn throwaway_tsa_token_stamped_at(dir: &Path, stamp: &str) -> (Vec<u8>, PathBuf)
         "sha256",
         "named_curve",
         Some(stamp),
+        None,
         Chain::Direct,
     )
 }
@@ -779,6 +812,7 @@ fn throwaway_chain_token(dir: &Path) -> (Vec<u8>, PathBuf) {
         "critical,timeStamping",
         "sha256",
         "named_curve",
+        None,
         None,
         Chain::Intermediate,
     )
@@ -803,6 +837,7 @@ fn throwaway_tsa_token_under(
     digest: &str,
     enc: &str,
     stamp: Option<&str>,
+    policy: Option<&[u8]>,
     chain: Chain,
 ) -> (Vec<u8>, PathBuf) {
     let ca_key = dir.join("tsa-ca-key.pem");
@@ -970,6 +1005,9 @@ fn throwaway_tsa_token_under(
     // The fixture's `tsa` names FreeTSA and would not match the throwaway
     // signer; the ESS identifier below is written by openssl and does match.
     remove_tsa(&mut tst);
+    if let Some(policy) = policy {
+        tst = with_policy_field(&tst, policy);
+    }
     let now = Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .datetime();
@@ -1082,6 +1120,38 @@ fn a_throwaway_token_carries_the_signer_identifier_and_verifies() {
 }
 
 #[test]
+fn a_uuid_policy_oid_verifies_end_to_end() {
+    const UUID_POLICY: &str = "2.25.144044988825442199059434282079825079317.1.1";
+    // Content octets of the policy OID above, as openssl asn1parse emits them.
+    const UUID_POLICY_CONTENT: &[u8] = &[
+        0x69, 0x81, 0xd8, 0xde, 0x87, 0x91, 0x8e, 0x82, 0xfa, 0xb7, 0xf9, 0x99, 0xce, 0xde, 0xd9,
+        0xe7, 0x85, 0xda, 0xd8, 0x15, 0x01, 0x01,
+    ];
+
+    let dir = scratch();
+    let (token, ca_pem) = throwaway_tsa_token_under(
+        dir.path(),
+        "critical,timeStamping",
+        "sha256",
+        "named_curve",
+        None,
+        Some(UUID_POLICY_CONTENT),
+        Chain::Direct,
+    );
+    let anchors = AnchorStore::load(&[(ID.to_owned(), ca_pem)]).expect("throwaway CA loads");
+    let record = TokenRecord {
+        id: ID.to_owned(),
+        alg: Alg::Sha256,
+        policy: Some(UUID_POLICY.to_owned()),
+        nonce: NONCE.to_vec(),
+        token,
+    };
+
+    let verdict = verify::token(&record, &imprint(), wide_range(), &anchors, &[]);
+    assert!(verdict.is_valid(), "UUID policy must verify: {verdict:?}");
+}
+
+#[test]
 fn a_flipped_cert_hash_is_ess_mismatch_not_a_signature_error() {
     let dir = scratch();
     let (token, ca_pem) = throwaway_tsa_token(dir.path(), "critical,timeStamping");
@@ -1134,8 +1204,15 @@ fn a_signer_without_eku_is_untrusted() {
     // The signer is held to the strict rule even though CAs are not: with no
     // EKU there is nothing proving the certificate is a TSA and nothing else.
     let dir = scratch();
-    let (token, ca_pem) =
-        throwaway_tsa_token_under(dir.path(), "", "sha256", "named_curve", None, Chain::Direct);
+    let (token, ca_pem) = throwaway_tsa_token_under(
+        dir.path(),
+        "",
+        "sha256",
+        "named_curve",
+        None,
+        None,
+        Chain::Direct,
+    );
     let anchors = AnchorStore::load(&[(ID.to_owned(), ca_pem)]).expect("throwaway CA loads");
     let record = TokenRecord {
         id: ID.to_owned(),

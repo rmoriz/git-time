@@ -326,7 +326,7 @@ explicit parameters, still fails in `webpki` (see the known gaps).
 | the GET body is the bundle only if PEM | a PEM, DER or PKCS#7 certificate body is the bundle | Belgian and Portuguese roots are served as DER; the bundle format is PEM, so the body is re-encoded |
 | the anchor is the reply's root | the root the top certificate's AIA `caIssuers` leads to when the reply stops short | ten authorities embed no root; the measured fingerprints were read from that pointer, and every fetched certificate still has to pass the pin |
 | the bundle is one URL | a preset may carry a chain of issuer URLs, appended behind the root | `cartaodecidadao` embeds the signing leaf alone and publishes no `caIssuers`; without its two issuers the chain cannot be built, and pinning only the root would make every token `untrusted` |
-| DER as written | three tolerated shapes: unsorted signed attributes, fractional genTime, a two-byte policy OID | Apple and Lex Persona sign the attribute order they wrote; Lex Persona sends milliseconds; Apple stamps under `1.2.3`, which `der`'s OID decoder refuses. Each reading stays inside the signature |
+| DER as written | three tolerated shapes: unsorted signed attributes, fractional genTime, a policy OID outside `const_oid`'s limits | Apple and Lex Persona sign the attribute order they wrote; Lex Persona sends milliseconds; Apple stamps under `1.2.3`, which `der`'s OID decoder refuses for having two bytes, and UUID-based `2.25` policies need 128-bit arcs beyond `const_oid`'s 32-bit cap. Each reading stays inside the signature |
 
 ## Debian packaging
 

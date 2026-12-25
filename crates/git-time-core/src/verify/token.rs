@@ -88,9 +88,12 @@
 //! - **Fractional seconds in genTime.** RFC 3161 allows them and Lex Persona
 //!   sends milliseconds; `der` parses whole seconds only. The fraction is
 //!   dropped ([`generalized_time`]) and the whole second compared.
-//! - **A policy OID under three bytes.** Apple stamps under `1.2.3`, and `der`
-//!   decodes OIDs through `const_oid`, which wants at least three arcs. The OID
-//!   is read by hand ([`policy_oid`]) and compared as text with the record.
+//! - **A policy OID outside `const_oid`'s limits.** Apple stamps under `1.2.3`,
+//!   which `der` decodes through `const_oid` and refuses for wanting three
+//!   arcs; a UUID-based policy under `2.25` (ITU-T X.667) has a 128-bit arc,
+//!   beyond `const_oid`'s 32-bit cap. The OID is read by hand ([`policy_oid`])
+//!   with no fixed arc width, under a sane total length, and compared as text
+//!   with the record.
 //!
 //! A *CA* certificate without an EKU is accepted for the same reason
 //! (RFC 5280 §4.2.1.12 makes a CA's EKU a restriction only when it is present),
@@ -1221,40 +1224,62 @@ impl Tst {
     }
 }
 
+/// Longest policy OID body accepted, in octets.
+///
+/// UUID-based `2.25` policies encode to 22; this leaves room for far longer
+/// ones while keeping the decimal arithmetic below cheap on untrusted input.
+const MAX_POLICY_OID_LEN: usize = 1024;
+
 /// Read, as dotted decimal, the policy OID the `TSTInfo` declares.
 ///
 /// `der` decodes OIDs through `const_oid`, which rejects any body shorter than
-/// three bytes; Apple's policy `1.2.3` encodes to two. The policy is only ever
-/// compared as text with the configured one, so it is decoded here.
+/// three bytes and caps every arc at 32 bits; Apple's policy `1.2.3` encodes to
+/// two, and a UUID-based policy under `2.25` (ITU-T X.667) has a 128-bit arc.
+/// The policy is only ever compared as text with the configured one, so it is
+/// decoded here with no fixed arc width, up to [`MAX_POLICY_OID_LEN`] octets.
 fn policy_oid(reader: &mut SliceReader<'_>) -> Result<String, Invalid> {
     let body = tlv(reader, Tag::ObjectIdentifier)?;
-    if body.is_empty() {
+    if body.is_empty() || body.len() > MAX_POLICY_OID_LEN {
         return Err(Invalid::Malformed);
     }
 
     let mut arcs: Vec<String> = Vec::with_capacity(body.len() + 1);
-    let mut value: u64 = 0;
+    // Decimal digits of the current arc, least significant first, so an arc of
+    // any width stays a string rather than overflowing an integer.
+    let mut digits: Vec<u8> = vec![0];
     for byte in body {
-        value = value
-            .checked_mul(128)
-            .and_then(|value| value.checked_add(u64::from(byte & 0x7f)))
-            .ok_or(Invalid::Malformed)?;
+        // value = value * 128 + (byte & 0x7f), in base 10.
+        let mut carry = u32::from(byte & 0x7f);
+        for digit in &mut digits {
+            let value = u32::from(*digit) * 128 + carry;
+            *digit = u8::try_from(value % 10).expect("a decimal digit");
+            carry = value / 10;
+        }
+        while carry > 0 {
+            digits.push(u8::try_from(carry % 10).expect("a decimal digit"));
+            carry /= 10;
+        }
         if byte & 0x80 != 0 {
             continue;
         }
-        match arcs.len() {
-            0 => {
-                let (first, second) = match value {
-                    0..=39 => (0, value),
-                    40..=79 => (1, value - 40),
-                    _ => (2, value - 80),
-                };
-                arcs.push(first.to_string());
-                arcs.push(second.to_string());
+
+        if arcs.is_empty() {
+            let value = decimal_string(&digits);
+            if decimal_less_than(&value, "40") {
+                arcs.push("0".to_owned());
+                arcs.push(value);
+            } else if decimal_less_than(&value, "80") {
+                arcs.push("1".to_owned());
+                arcs.push(decimal_string(&subtract_small(&digits, 40)));
+            } else {
+                arcs.push("2".to_owned());
+                arcs.push(decimal_string(&subtract_small(&digits, 80)));
             }
-            _ => arcs.push(value.to_string()),
+        } else {
+            arcs.push(decimal_string(&digits));
         }
-        value = 0;
+        digits.clear();
+        digits.push(0);
     }
 
     // A truncated group (continuation bit still set) is not a whole OID.
@@ -1262,6 +1287,48 @@ fn policy_oid(reader: &mut SliceReader<'_>) -> Result<String, Invalid> {
         return Err(Invalid::Malformed);
     }
     Ok(arcs.join("."))
+}
+
+/// Render little-endian decimal `digits` without leading zeroes.
+fn decimal_string(digits: &[u8]) -> String {
+    let mut out = String::with_capacity(digits.len());
+    for digit in digits.iter().rev() {
+        if !out.is_empty() || *digit != 0 {
+            out.push(char::from(b'0' + *digit));
+        }
+    }
+    if out.is_empty() {
+        out.push('0');
+    }
+    out
+}
+
+/// Whether canonical decimal `value` is smaller than canonical `bound`.
+fn decimal_less_than(value: &str, bound: &str) -> bool {
+    value.len() < bound.len() || (value.len() == bound.len() && value < bound)
+}
+
+/// Subtract `sub` from little-endian decimal `digits`, which must be at least
+/// `sub`, and drop the leading zeroes left behind.
+fn subtract_small(digits: &[u8], sub: u8) -> Vec<u8> {
+    let mut out = digits.to_vec();
+    let mut borrow = i32::from(sub);
+    for digit in &mut out {
+        let value = i32::from(*digit) - borrow;
+        if value < 0 {
+            *digit = u8::try_from(value.rem_euclid(10)).expect("a decimal digit");
+            borrow = (-value + 9) / 10;
+        } else {
+            *digit = u8::try_from(value).expect("a decimal digit");
+            borrow = 0;
+            break;
+        }
+    }
+    debug_assert_eq!(borrow, 0, "subtracting more than the value");
+    while out.len() > 1 && out.last() == Some(&0) {
+        out.pop();
+    }
+    out
 }
 
 /// Convert a DER `GeneralizedTime` into a [`Timestamp`].
@@ -1380,6 +1447,46 @@ mod tests {
             policy_oid(&mut reader).as_deref(),
             Ok("1.3.6.1.4.1.22542.3.2.0")
         );
+    }
+
+    #[test]
+    fn a_uuid_policy_oid_is_read() {
+        // `2.25.144044988825442199059434282079825079317.1.1` is a UUID-based
+        // OID (ITU-T X.667); its one arc is 128 bits. DER is `06 16` plus the
+        // 22 content octets openssl asn1parse emits for it.
+        let value = [
+            0x06, 0x16, 0x69, 0x81, 0xd8, 0xde, 0x87, 0x91, 0x8e, 0x82, 0xfa, 0xb7, 0xf9, 0x99,
+            0xce, 0xde, 0xd9, 0xe7, 0x85, 0xda, 0xd8, 0x15, 0x01, 0x01,
+        ];
+        let mut reader = SliceReader::new(&value).expect("reader");
+        assert_eq!(
+            policy_oid(&mut reader).as_deref(),
+            Ok("2.25.144044988825442199059434282079825079317.1.1")
+        );
+    }
+
+    #[test]
+    fn a_policy_oid_with_a_first_subidentifier_beyond_u64_is_read() {
+        // `2.18446744073709551615` combines the first two arcs into
+        // 2^64 + 79, which needs ten base-128 octets.
+        let value = [
+            0x06, 0x0a, 0x82, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x4f,
+        ];
+        let mut reader = SliceReader::new(&value).expect("reader");
+        assert_eq!(
+            policy_oid(&mut reader).as_deref(),
+            Ok("2.18446744073709551615")
+        );
+    }
+
+    #[test]
+    fn an_oversized_policy_oid_is_malformed() {
+        // Bound the decimal arithmetic on an untrusted TSTInfo: a one-mebibyte
+        // OID must not cost quadratic work.
+        let mut value = vec![0x06, 0x82, 0x04, 0x01];
+        value.extend(std::iter::repeat_n(0x01, 1025));
+        let mut reader = SliceReader::new(&value).expect("reader");
+        assert_eq!(policy_oid(&mut reader), Err(Invalid::Malformed));
     }
 
     #[test]
