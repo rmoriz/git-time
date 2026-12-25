@@ -53,8 +53,10 @@ jobs:
     needs: preflight
     runs-on: [self-hosted, linux, x64]
     # The default is six hours; `release` waits on this job, so a stall has to
-    # fail long before that.
-    timeout-minutes: 20
+    # fail long before that. A cold compile of clippy and the suite on the
+    # self-hosted runner took over 20 minutes once, so leave the same headroom
+    # as the rest of the release pipeline.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -101,7 +103,7 @@ jobs:
       # to be gone, and a container's default PID 1 (the runner's `tail`) never
       # reaps the zombie that leaves behind.
       options: --init
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Install the packaging tools
         run: |

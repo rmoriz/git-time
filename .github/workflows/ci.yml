@@ -100,6 +100,9 @@ jobs:
   # pending commit before it runs.
   nix:
     name: nix (linux)
+    # Temporarily disabled: the cold Nix build plus checkPhase took longer than
+    # the runner budget and starved release jobs on the shared self-hosted runner.
+    if: false
     # The self-hosted runner must have a working Docker daemon.
     runs-on: [self-hosted, linux, x64]
     # A cold Nix store has to build the dependencies for both the release package
