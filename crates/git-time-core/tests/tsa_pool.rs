@@ -761,8 +761,10 @@ async fn an_all_fast_pool_returns_promptly() {
     let elapsed = started.elapsed();
 
     assert_eq!(outcome.tokens.len(), 3);
+    // The failure this guards against takes the full second deadline; 500ms
+    // still catches it while leaving room for a loaded CI runner.
     assert!(
-        elapsed < Duration::from_millis(100),
+        elapsed < Duration::from_millis(500),
         "an all-fast fan-out took {elapsed:?}"
     );
 }
