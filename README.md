@@ -27,9 +27,10 @@ $ sudo apt install ./git-time_*.deb   # run where you saved the downloaded file
 ```
 
 The package puts `git-time` in `/usr/bin`, so `git time` finds it, and it is built from the same
-tag as the bare binaries. The first `.deb` appears with the next tag: v0.3.1 is tagged, but its
-tree has no `debian/` and its workflow had no package job. A package in the Debian archive is not
-available yet either: it waits on the sigstore crate family and a released `cms`.
+tag as the bare binaries. The `.deb`s are published from v0.4.0 on for `amd64` and `arm64`: v0.3.1
+predates the packaging, so its tree has no `debian/` and its workflow had no package job. A package
+in the Debian archive is not available yet either: it waits on the sigstore crate family and a
+released `cms`.
 
 The flake exports `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple silicon).
 CI builds and tests the runner's `x86_64-linux` output. `nix flake check --no-build
@@ -167,7 +168,7 @@ to unpack, no checksum file beside it.
 | macOS, Intel | `git-time-x86_64-apple-darwin` |
 
 ```console
-$ VERSION=0.3.1
+$ VERSION=0.4.0
 $ TARGET=x86_64-unknown-linux-musl        # or aarch64-apple-darwin, etc.
 
 $ curl -fLO https://github.com/rmoriz/git-time/releases/download/v$VERSION/git-time-$TARGET

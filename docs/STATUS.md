@@ -4,6 +4,41 @@ Design: `docs/superpowers/specs/2026-11-18-git-time-rfc3161-design.md`
 Plan: `docs/superpowers/plans/2026-11-18-git-time-rfc3161.md`
 Ledger (per-task decisions and rulings, git-ignored): `.superpowers/sdd/2026-11-18-git-time-rfc3161/progress.md`
 
+## Release notes (v0.4.0)
+
+A later release adds its own heading above this one.
+
+- Debian packaging lands: the tag publishes `git-time_<version>-1_amd64.deb` and `_arm64.deb` for
+  Debian 13 (trixie) and Ubuntu 24.04 or newer, built from the same tag as the bare binaries. The
+  release workflow builds in a Debian 13 container as an unprivileged user, runs `lintian --fail-on
+  error,warning`, installs the package and runs `debian/tests/smoke` as an autopkgtest. The package
+  installs `git-time` in `/usr/bin`, ships the man page, docs and vendored-crate licence texts, and
+  needs `libc6` 2.39 or newer. An archive upload is still blocked by crate versions Debian does not
+  carry; `debian/README.source` and `scripts/debian-deps.sh` record the gaps and regenerate the
+  dependency inventory.
+- A Nix flake exports packages for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` and a
+  devShell pinned to the Rust toolchain, so `nix profile add github:rmoriz/git-time` is an install
+  route. CI builds and tests the runner's `x86_64-linux` output and evaluates the other two; the
+  Darwin package is still unbuilt on a Darwin host. `packages` uses nixpkgs alone and reads the
+  version from `Cargo.toml`; `rust-overlay` belongs to `devShells`.
+- Policy OIDs with arcs wider than 64 bits now decode and encode. A UUID-based `2.25.<128-bit>`
+  policy (ITU-T X.667), as `timestamp.nexthosting.net` issues, was rejected as `invalid-malformed`
+  and could not be requested through `tsa add --policy` either. OID arcs are now handled at
+  arbitrary width, with an end-to-end signed-token test covering a 128-bit UUID arc.
+- The workspace relicenses from `GPL-2.0-only` to `GPL-3.0-or-later`, because the dependency graph
+  links Apache-2.0 sigstore crates that GPLv2 cannot convey. `LICENSE`, `deny.toml`, the binary's
+  version banner, the README, `debian/copyright` and the packaging docs follow.
+- SHA-256 repositories get an end-to-end seal and verify test: a plain commit and a git-signed
+  commit are sealed and verified, and the rewrite keeps the signature under `gpgsig-sha256`.
+- The clippy gate adds the BeautifulRust set (`all` and `pedantic` warn plus targeted lints such as
+  `unwrap_used`, `expect_used`, `missing_errors_doc`, `missing_panics_doc` and
+  `allow_attributes_without_reason`) and the code is burned down to pass it. No command-line surface
+  changes.
+- Dependencies move to `sigstore-tsa`/`sigstore-types` 0.18, `serde_json` 1.0.157 for
+  RUSTSEC-2026-0649/0650, `sha2` 0.11.3, `jiff` 1.1.0 and `clap` 4.6.10. `SECURITY.md` is added.
+- Linux CI jobs run on the repository's own runner and Nix stores are isolated across repositories;
+  release jobs carry bounded timeouts and build the `.deb` matrix alongside the four binaries.
+
 ## Release notes (v0.3.1)
 
 A later release adds its own heading above this one.
@@ -353,10 +388,10 @@ sigstore family (`sigstore-tsa`, `sigstore-types`, `sigstore-crypto`), `cms` (up
 against 0.22.1, 0.13.4, 0.2.5). No ITP and no RFS has been filed; `debian/README.source` records
 the sequence that would come next.
 
-The `.deb` ships with the next tag, not with v0.3.1: that tag is released and its tree had no
-`debian/`, and `release.yml` builds the package only on a tag push. `debian/changelog` sits at
-`0.3.1-1` on `main` so `scripts/check-debian-version.sh` passes, and the release commit replaces it
-with the version the tag carries. The package installs `git-time` in `/usr/bin`, where the hooks'
+The `.deb` first ships with v0.4.0: v0.3.1 is released and its tree had no `debian/`, and
+`release.yml` builds the package only on a tag push. The release commit carries the matching
+`debian/changelog` version, which `scripts/check-debian-version.sh` and the release preflight
+compare against the manifest. The package installs `git-time` in `/usr/bin`, where the hooks'
 bare `command -v git-time` finds it.
 
 The licence is `GPL-3.0-or-later` because it has to be. The graph carries Apache-2.0 crates, and
