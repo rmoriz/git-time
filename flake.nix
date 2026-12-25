@@ -89,6 +89,14 @@
             # this file, so there is no hash to keep in step.
             cargoLock.lockFile = ./Cargo.lock;
 
+            # Build the test targets in the same pass as the binary so checkPhase
+            # reuses them instead of recompiling the dependency graph with the
+            # dev-dependencies enabled.
+            cargoBuildFlags = [
+              "--tests"
+              "--bins"
+            ];
+
             nativeBuildInputs = with pkgs; [
               cmake
               perl
